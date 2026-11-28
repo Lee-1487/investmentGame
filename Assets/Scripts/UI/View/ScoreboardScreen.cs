@@ -160,6 +160,7 @@ namespace BlackWhale.UI.View
                 if (p.PrevTotalAssets.HasValue)
                     UiAnim.Count(assets, p.PrevTotalAssets.Value, p.TotalAssets, v => DisplayFormat.Money(v), UiAnim.CountSeconds, delay);
                 UiAnim.Count(turnReturn, 0, p.TurnReturnBps, v => ScreenKit.Signed((int)v), UiAnim.CountSeconds, delay);
+                if (p.TurnReturnBps != 0) UiAnim.Pulse(turnReturn.rectTransform, delay + UiAnim.CountSeconds, 1.08f);
             }
             foreach (var r in movedUp) r.SetAsLastSibling(); // 올라오는 줄이 위에 보이게
 

@@ -719,11 +719,11 @@ namespace BlackWhale.UI.View
             var board = Store.Scoreboard;
             if (board?.rows != null && board.rows.Length > 0)
                 return board.rows.OrderBy(r => r.rank).ThenBy(r => r.playerId)
-                    .Select(r => new RankRow { PlayerId = r.playerId, Rank = r.rank, Score = r }).ToList();
+                    .Select(r => new RankRow { PlayerId = r.playerId, Name = LiveScreenModels.Name(Store.Public, r.playerId), Rank = r.rank, Score = r }).ToList();
 
             var players = Store.Public?.players;
             if (players == null) return new List<RankRow>();
-            return players.Select(p => new RankRow { PlayerId = p.playerId, Rank = 0, Connected = p.connected }).ToList();
+            return players.Select(p => new RankRow { PlayerId = p.playerId, Name = LiveScreenModels.Name(Store.Public, p.playerId), Rank = 0, Connected = p.connected }).ToList();
         }
 
         // ------------------------------------------------------------------
@@ -1151,6 +1151,7 @@ namespace BlackWhale.UI.View
     internal sealed class RankRow
     {
         public string PlayerId;
+        public string Name;
         public int Rank;
         public bool Connected = true;
         public ScoreRow Score;
@@ -1234,6 +1235,7 @@ namespace BlackWhale.UI.View
             string me = row.PlayerId == localPlayerId ? " (나)" : "";
             string dot = "<color=#" + ColorUtility.ToHtmlStringRGB(Palette.Player(row.PlayerId)) + ">●</color> ";
             _text.text = dot + row.PlayerId + me + (row.Connected ? "" : " " + Palette.BadText("<size=10>끊김</size>"));
+            _text.text = dot + (string.IsNullOrEmpty(row.Name) ? row.PlayerId : row.Name) + me + (row.Connected ? "" : " " + Palette.BadText("<size=10>끊김</size>"));
             bool mine = row.PlayerId == localPlayerId;
             _border.color = mine ? new Color32(0x33, 0x24, 0x16, 0xFF) : Palette.Card; // 내 칸은 살짝 밝게
 

@@ -31,6 +31,8 @@ namespace BlackWhale.UI.View
             public Image TradableDot;          // 실시간 매매: 매매 가능하면 카드 왼쪽 위 흰 점
             public RectTransform MineBadge;    // '내 n주 · 매매 가능'
             public Text MineBadgeText;
+            public Text TradeMarker;
+            public int InitialShares;
             public Image Shade;                // 미보유 기업 흐린 덮개
         }
         // 연출(D): 현재 차례 시간 막대·긴박감·내 차례 알림
@@ -185,7 +187,7 @@ namespace BlackWhale.UI.View
             var panel = UiKit.Panel(cell, "ShareCardBackground", Palette.Card, rounded: true); UiKit.Stretch(panel.rectTransform);
             UiKit.AddFrame(panel, Palette.CardBorder);
             var r = panel.rectTransform;
-            var card = new Card(); cards[id] = card;
+            var card = new Card { InitialShares = targets.TryGetValue(id, out var initial) ? initial : Holding(id) }; cards[id] = card;
             // 1줄: 기업명·수량(왼쪽) | 내 보유 배지 · 확대(오른쪽)   2줄: 플레이어별 보유   3줄~: 차트
             // (예전에는 제목이 가운데 버튼 안에 있어 아래 줄 보유 표시와 겹쳐 보였음)
             card.Heading = Label(r, "", 5, 22, 14); card.Heading.name = "ShareHeading_" + id;
@@ -201,6 +203,10 @@ namespace BlackWhale.UI.View
             card.MineBadgeText = UiKit.Label(badge.transform, "", 11, Palette.OnAccent, TextAnchor.MiddleCenter, FontStyle.Bold);
             UiKit.Stretch(card.MineBadgeText.rectTransform);
             card.MineBadge.gameObject.SetActive(false);
+            card.TradeMarker = UiKit.Label(r, "", 11, Palette.Text, TextAnchor.MiddleCenter, FontStyle.Bold);
+            card.TradeMarker.name = "TradeMarker_" + id;
+            UiKit.Place(card.TradeMarker.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(78, -5), new Vector2(70, 22));
+            card.TradeMarker.gameObject.SetActive(false);
             card.Owners = Label(r, "", 30, 18, 12); card.Owners.name = "ShareOwners_" + id;
             card.Owners.rectTransform.offsetMin = new Vector2(10, card.Owners.rectTransform.offsetMin.y);
             card.Owners.horizontalOverflow = HorizontalWrapMode.Wrap; card.Owners.verticalOverflow = VerticalWrapMode.Truncate;
@@ -390,7 +396,22 @@ namespace BlackWhale.UI.View
                     for (int i = 0; i < available.Length; i++) card.Actions[i].interactable = enabled && available[i];
                 }
                 // 매매 가능: 네모 테두리·보유 주 네모 배지 대신 카드 왼쪽 위 흰 점만(보유 수는 아래 '보유 N' 줄에 있음)
-                card.Frame.enabled = false;
+                int draft = card.InitialShares;
+                bool hasDraft = targets.TryGetValue(id, out draft);
+                bool draftChanged = card.Slider != null && hasDraft && draft != card.InitialShares;
+                bool liveChanged = card.Slider == null && card.LiveTradeDirection != 0;
+                bool changed = draftChanged || liveChanged;
+                bool buy = draftChanged ? draft > card.InitialShares : card.LiveTradeDirection > 0;
+                Color tradeColor = buy ? Palette.Good : Palette.Bad;
+                card.Frame.enabled = changed;
+                card.Frame.effectColor = tradeColor;
+                card.Frame.effectDistance = changed ? new Vector2(3, -3) : Vector2.zero;
+                if (card.TradeMarker != null)
+                {
+                    card.TradeMarker.gameObject.SetActive(changed);
+                    card.TradeMarker.text = buy ? "▲ 매수" : "▼ 매도";
+                    card.TradeMarker.color = tradeColor;
+                }
                 card.MineBadge.gameObject.SetActive(false);
                 card.TradableDot.gameObject.SetActive(tradable);
                 card.Shade.gameObject.SetActive(false);
