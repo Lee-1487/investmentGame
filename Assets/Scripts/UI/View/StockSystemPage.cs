@@ -16,6 +16,7 @@ namespace BlackWhale.UI.View
         {
             public Text Heading, Owners, Position;
             public int Quantity = 1;
+            public int LiveTradeDirection;
             public Button[] Actions;
             public BarChartGraphic Chart;
             public RectTransform Inventory, SliderRoot;

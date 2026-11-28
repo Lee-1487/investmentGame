@@ -80,6 +80,7 @@ namespace BlackWhale.UI.View
         private RectTransform _bannerBox, _turnNoticeBox;
         private Image _timerBar;
         private float _timerMax; private string _timerKey;
+        private int _lastTimerSecond = -1;
         private readonly Queue<string> _bannerQueue = new Queue<string>();
         // [실험] 교환 턴 안내 띠: 일반 전광판이 비어 있을 때 같은 자리에 항상 보인다.
         private CanvasGroup _swapGroup;
@@ -851,7 +852,7 @@ namespace BlackWhale.UI.View
             }
             _timerText.color = timerColor;
             bool tensionPhase = (s.phase == Protocol.Selection || s.phase == Protocol.Investment)
-                && !s.stockSegmentRevealing && !s.publicSelectionActive;
+                && !s.publicSelectionActive;
             if (tensionPhase && remain > 0 && remain <= 5 && remain != _lastTimerSecond)
                 UiSound.Play(UiSound.Kind.Warning);
             _lastTimerSecond = remain;
