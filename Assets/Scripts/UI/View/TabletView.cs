@@ -836,7 +836,25 @@ namespace BlackWhale.UI.View
             _timerText.text = "<size=11>" + (remain == 0 ? "서버 진행 대기" : what) + "</size>\n<size=26><color=#" + ColorUtility.ToHtmlStringRGB(Palette.TimerRed) + ">" + DisplayFormat.Clock(remain) + "</color></size>";
             UpdateTimerBar(s);
             if (s.developerMode && !PhaseClock.HasDeadline(s)) _timerText.text = "<size=11>개발자 모드 · " + what + "</size>\n<size=22><b>수동 진행</b></size>";
-            _timerText.color = Palette.Text; // 숫자는 도트 테마의 빨간 숫자
+            int timerBand = remain <= 3 ? 3 : remain <= 5 ? 2 : remain <= 15 ? 1 : 0;
+            Color timerWarning = new Color32(0xFF, 0xD1, 0x54, 0xFF);
+            Color timerColor = timerBand >= 2 ? Palette.Bad : timerBand == 1 ? timerWarning : Palette.Text;
+            if (timerBand == 3)
+            {
+                float pulse = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 11f);
+                _timerText.transform.localScale = Vector3.one * Mathf.Lerp(1f, 1.12f, pulse);
+                timerColor.a = Mathf.Lerp(0.45f, 1f, pulse);
+            }
+            else
+            {
+                _timerText.transform.localScale = Vector3.one;
+            }
+            _timerText.color = timerColor;
+            bool tensionPhase = (s.phase == Protocol.Selection || s.phase == Protocol.Investment)
+                && !s.stockSegmentRevealing && !s.publicSelectionActive;
+            if (tensionPhase && remain > 0 && remain <= 5 && remain != _lastTimerSecond)
+                UiSound.Play(UiSound.Kind.Warning);
+            _lastTimerSecond = remain;
 
             bool can = _c.CanCompleteStep();
             bool done = _c.IsDoneForCurrentPhase;
@@ -1213,7 +1231,8 @@ namespace BlackWhale.UI.View
             _icon.color = Palette.Player(row.PlayerId);
             _rank.text = (row.Rank > 0 ? row.Rank + "등" : "") + _delta;
             string me = row.PlayerId == localPlayerId ? " (나)" : "";
-            _text.text = row.PlayerId + me + (row.Connected ? "" : " " + Palette.BadText("<size=10>끊김</size>"));
+            string dot = "<color=#" + ColorUtility.ToHtmlStringRGB(Palette.Player(row.PlayerId)) + ">●</color> ";
+            _text.text = dot + row.PlayerId + me + (row.Connected ? "" : " " + Palette.BadText("<size=10>끊김</size>"));
             bool mine = row.PlayerId == localPlayerId;
             _border.color = mine ? new Color32(0x33, 0x24, 0x16, 0xFF) : Palette.Card; // 내 칸은 살짝 밝게
 

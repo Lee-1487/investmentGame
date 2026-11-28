@@ -337,6 +337,8 @@ namespace BlackWhale.UI.View
                     }
                     int target = action == 0 ? max : action == 1 ? h.activeShares + card.Quantity :
                         action == 2 ? h.activeShares - card.Quantity : 0;
+                    card.LiveTradeDirection = action == 0 || action == 1 ? 1 : -1;
+                    RefreshCards(false);
                     controller.SetStockPosition(id, target);
                 });
                 button.name = "LiveOrder_" + id + "_" + i;
