@@ -96,8 +96,11 @@ namespace BlackWhale.UI.Dev
                 if (controller.Store.HasPending(StockRules.Position)) return;
                 foreach (var id in strategy.RankStockCompanies(view, s))
                 {
-                    var supply = s.shareMarket.First(c => c.companyId == holding.companyId);
-                    var company = view.companies.First(c => c.companyId == holding.companyId);
+                    var holding = view.portfolio.holdings.FirstOrDefault(v => v.companyId == id);
+                    if (holding == null) continue;
+                    var supply = s.shareMarket.FirstOrDefault(c => c.companyId == id);
+                    var company = view.companies.FirstOrDefault(c => c.companyId == id);
+                    if (supply == null || company == null) continue;
                     var days = InformationWindowRules.KnownDays(company);
                     int day = view.portfolio.processedDay;
                     int? next = days.Skip(day + 1).FirstOrDefault(v => v.HasValue);

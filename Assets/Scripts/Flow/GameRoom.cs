@@ -733,13 +733,20 @@ namespace BlackWhale.Flow
                 swapAccountIds = SwapActive ? initialOrder.Select(Account).ToArray() : new string[0],
                 swapTurns = StockMode ? (int[])SwapRules.Turns.Clone() : new int[0], swapBonusPercent = SwapRules.BonusPercent,
                 shareMarket = StockMode && turn > 0 ? Stock.GetShareMarket() : new CompanyShareState[0],
+                liveAssets = StockMode && turn > 0
+                    ? (phase == Protocol.Result || phase == Protocol.Ended
+                        ? members.Select(m => new LiveAssetRow { playerId = m.Id, totalAssets = market.GetOwnInvestmentState(Account(m.Id)).TotalAssets }).ToArray()
+                        : Stock.GetLiveAssets())
+                    : new LiveAssetRow[0],
                 windowInformation = WindowMode, publicSelectionActive = PublicPicking, publicSelectionIndex = publicPickIndex,
                 publicSelectionPlayerId = PublicPicking ? order[publicPickIndex] : "",
                 publicSelectionDeadlineAtServerSeconds = PublicPicking && TimedPhase ? publicPickEnd : 0,
                 publicInformation = WindowMode && turn > 0 ? WindowInfo.GetPublicInformation(Context()) : new PublicInformationChoice[0],
                 players = members.OrderBy(m => m.Id, StringComparer.Ordinal).Select(m => new Player { playerId = m.Id, displayName = m.Name,
                     connected = m.Connection != null, ready = m.Ready, isBot = m.IsBot, botDifficulty = m.BotDifficulty, botPersonality = m.BotPersonality,
-                    augments = StockMode && turn > 0 ? Stock.GetPortfolio(m.Id).augments : Array.Empty<string>() }).ToArray(),
+                    augments = StockMode && turn > 0 ? Stock.GetPortfolio(m.Id).augments : Array.Empty<string>(),
+                    augmentProgress = StockMode && turn > 0 ? Stock.GetPortfolio(m.Id).holdings : Array.Empty<PortfolioHolding>(),
+                    realizedAugmentBonus = StockMode && turn > 0 ? Stock.GetPortfolio(m.Id).realizedAugmentBonus : 0 }).ToArray(),
                 companySeats = turn > 0 ? market.GetCompanySeats() : new CompanySeat[0] };
         }
         private void SendView(string player)

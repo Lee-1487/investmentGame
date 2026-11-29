@@ -5,6 +5,7 @@
 // - 전날이 미열람이면 시가를 모르므로 종가 위치에 회색 표식만 그린다. 미열람 날짜는 칸 전체 음영(값 없음).
 // - 날짜 좌표는 DayAxis(31등분)를 쓰며, 같은 규칙으로 클릭 날짜를 계산한다(ChartPointerLayer).
 // - 선택 구간·진입일 후보·미리보기·마우스 위치 강조도 날짜 기준으로 그린다(값이 없는 날짜도 가능).
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using BlackWhale.Shared;
@@ -182,7 +183,18 @@ namespace BlackWhale.UI.View
         private string _fillMarkerKey;
         public void SetFills(StockFill[] value)
         {
-            fills = value ?? System.Array.Empty<StockFill>();
+            // 같은 날짜에 여러 번 체결해도 차트에는 방향별 표식 하나만 표시한다.
+            // 실제 주문·보유 수량은 서버 데이터에 그대로 남고, 이 배열은 화면 표시용으로만 합친다.
+            fills = (value ?? System.Array.Empty<StockFill>())
+                .Where(f => f.quantity != 0)
+                .GroupBy(f => new { f.playerId, f.day, buy = f.quantity > 0 })
+                .Select(g => new StockFill
+                {
+                    playerId = g.Key.playerId,
+                    day = g.Key.day,
+                    quantity = g.Sum(f => f.quantity)
+                })
+                .ToArray();
             string key = string.Join(";", fills.Select(f => f.playerId + ":" + f.day + ":" + f.quantity));
             if (key != _fillMarkerKey)
             {
@@ -276,7 +288,7 @@ namespace BlackWhale.UI.View
                 TradeMarker("ExitMarker_" + i, ranges[i].exitDay + "일 종가", ranges[i].exitDay, (i % 2) * 2 + 1, Palette.Accent, true);
             }
         }
-        public void SetRevealedInvestments(IEnumerable<RevealedInvestment> investments)
+        public void SetRevealedInvestments(IEnumerable<RevealedInvestment> investments, Func<string, string> displayName = null)
         {
             _bands.Clear();
             _revealedInvestments = (investments ?? new RevealedInvestment[0]).ToArray();
@@ -291,7 +303,7 @@ namespace BlackWhale.UI.View
             for (int i = 0; i < _revealedInvestments.Length; i++)
             {
                 var p = _revealedInvestments[i];
-                var label = UiKit.Label(_tradeMarkerRoot, "■ " + p.playerId + "  " + DisplayFormat.Percent(p.returnBps), 10,
+                var label = UiKit.Label(_tradeMarkerRoot, "■ " + (displayName == null ? p.playerId : displayName(p.playerId)) + "  " + DisplayFormat.Percent(p.returnBps), 10,
                     Palette.Player(p.playerId), TextAnchor.UpperLeft, FontStyle.Bold);
                 label.name = "RevealedPlayer_" + p.playerId;
                 UiKit.Place(label.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(3, -i * 14), new Vector2(128, 14));

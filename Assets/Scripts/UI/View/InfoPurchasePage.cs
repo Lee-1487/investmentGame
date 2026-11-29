@@ -15,9 +15,9 @@ namespace BlackWhale.UI.View
 {
     public static class CompanyInfo
     {
-        public static string RevealedSummary(RevealedCompany company)
+        public static string RevealedSummary(RevealedCompany company, Func<string, string> displayName = null)
             => string.Join("   ", (company?.investments ?? Array.Empty<RevealedInvestment>()).Select(p =>
-                "<color=#" + ColorUtility.ToHtmlStringRGB(Palette.Player(p.playerId)) + ">■ " + p.playerId + " " + DisplayFormat.Percent(p.returnBps) + "</color>"));
+                "<color=#" + ColorUtility.ToHtmlStringRGB(Palette.Player(p.playerId)) + ">■ " + (displayName == null ? p.playerId : displayName(p.playerId)) + " " + DisplayFormat.Percent(p.returnBps) + "</color>"));
 
         public static string Volatility(string companyId)
         {
@@ -316,7 +316,7 @@ namespace BlackWhale.UI.View
             _zoomChart.SetCurrentDay(StockRules.CurrentDay(store.Public, store.View?.portfolio));
             var intervals = store.TradePlans.ChartIntervals(store.View, store.CurrentTurn, _zoomCompany, store.OrderLocked);
             _zoomChart.ShowTradeLabels = false; // 예약·진입청산 구간은 띠만(시가·종가 글자 없음)
-            if (revealed != null) _zoomChart.SetRevealedInvestments(revealed.investments); // 시장 공개 결과: 공개된 모든 투자 구간을 표시
+            if (revealed != null) _zoomChart.SetRevealedInvestments(revealed.investments, id => LiveScreenModels.Name(store.Public, id)); // 시장 공개 결과: 공개된 모든 투자 구간을 표시
             else _zoomChart.SetTradeIntervals(intervals, !store.OrderLocked);
             // 확대된 실시간 투자 차트에서만 본인의 체결 B/S를 표시합니다.
             // 투자 결과 확대 차트에서도 B/S는 본인 체결만 표시하고,
@@ -400,7 +400,7 @@ namespace BlackWhale.UI.View
             float y = 0;
             foreach (var p in revealed.investments)
             {
-                var header = UiKit.Label(_planRows, "■ " + p.playerId + " · 종목 합산 " + DisplayFormat.Percent(p.returnBps), 13,
+                var header = UiKit.Label(_planRows, "■ " + LiveScreenModels.Name(_c.Store.Public, p.playerId) + " · 종목 합산 " + DisplayFormat.Percent(p.returnBps), 13,
                     Palette.Player(p.playerId), TextAnchor.MiddleLeft, FontStyle.Bold);
                 header.name = "PlayerReturn_" + p.playerId;
                 // Place directly in the scrolling content so all intervals remain reachable.
@@ -512,11 +512,20 @@ namespace BlackWhale.UI.View
                 + string.Join(" / ", (state.publicInformation ?? Array.Empty<PublicInformationChoice>()).Select(InformationWindowRules.PublicChoiceLabel));
             _coinBadge.SetVisible(v != null && _zoomCompany == null);
             if (v != null) _coinBadge.Set(v.coins);
+            long displayAssets = v?.assets ?? 0;
+            if (v != null && state?.stockSystem == true)
+            {
+                string accountId = SwapRules.ActingAccount(state, _c.LocalPlayerId);
+                var liveAsset = (state.liveAssets ?? Array.Empty<LiveAssetRow>()).FirstOrDefault(a => a.playerId == accountId);
+                if (liveAsset != null) displayAssets = liveAsset.totalAssets;
+            }
             _header.text = v == null
                 ? "개인 정보 수신 대기"
-                : "자산 " + DisplayFormat.Money(v.assets)
+                : "자산 " + DisplayFormat.Money(displayAssets)
                   + (phase == Protocol.Info ? state?.publicSelectionActive == true ? " · " + state.publicSelectionPlayerId + " 공개 차례" : "   ·   1코인 = 1일"
                      : state?.stockSystem == true ? "" : "   ·   구매는 정보 탐색 단계에서만");
+            if (_header.text != null && state != null && !string.IsNullOrEmpty(state.publicSelectionPlayerId))
+                _header.text = _header.text.Replace(state.publicSelectionPlayerId, LiveScreenModels.Name(state, state.publicSelectionPlayerId));
             if (state?.stockSystem == true && !showingResults && !state.publicSelectionActive)
                 _publicHistory.text = (phase == Protocol.Investment ? state.developerMode && !state.developerTimerRunning
                     ? "방장 확인 버튼으로 하루씩 진행합니다. 현재 " + StockRules.CurrentDay(state, v?.portfolio) + "일차\n"
@@ -572,19 +581,24 @@ namespace BlackWhale.UI.View
             var logo = CompanyBadge.Create(root, companyId, 24);
             UiKit.Place(logo, new Vector2(0, 1), new Vector2(0, 1), new Vector2(8, -5), new Vector2(24, 24));
             // 이름은 한 줄만(두 줄로 넘어가면 아래 배지·그래프와 겹침). 변동성은 아래 안내 줄에 표시.
-            var name = UiKit.Label(root, "<b>" + entry.DisplayName + "</b> <size=10>" + entry.Id + "</size>",
+            string companyCode = string.IsNullOrWhiteSpace(companyId) ? entry.Id : companyId;
+            var name = UiKit.Label(root, "<b>" + entry.DisplayName + "</b> <size=10><color=#A08A66>" + companyCode + "</color></size>",
                 14, Palette.Text, TextAnchor.MiddleLeft);
             name.rectTransform.anchorMin = new Vector2(0, 1); name.rectTransform.anchorMax = Vector2.one;
-            name.rectTransform.offsetMin = new Vector2(38, -30); name.rectTransform.offsetMax = new Vector2(-84, -4);
-            name.horizontalOverflow = HorizontalWrapMode.Wrap; name.verticalOverflow = VerticalWrapMode.Truncate;
+            // 오른쪽에는 내 선택 표시와 확대 버튼이 고정되므로 기업명 영역을 그 앞에서 끝낸다.
+            name.rectTransform.offsetMin = new Vector2(38, -30); name.rectTransform.offsetMax = new Vector2(-154, -4);
+            // 기업명과 코드가 두 줄로 갈라져 코드가 사라지지 않도록 한 줄 안에서 축소한다.
+            name.horizontalOverflow = HorizontalWrapMode.Overflow; name.verticalOverflow = VerticalWrapMode.Truncate;
+            name.resizeTextForBestFit = true; name.resizeTextMinSize = 9; name.resizeTextMaxSize = 14;
             _volatility = string.IsNullOrEmpty(entry.Volatility) ? "" : "변동성 " + entry.Volatility.Replace("변동성", "").Trim();
 
             _expand = UiKit.Button(root, "확대하기", 11, Palette.AccentSoft, Palette.Accent, () => enlarge?.Invoke(_companyId));
             _expand.name = "Expand_" + companyId;
             UiKit.Place((RectTransform)_expand.transform, Vector2.one, Vector2.one, new Vector2(-6, -5), new Vector2(70, 24));
 
-            _seats = UiKit.Label(root, "", 12, Palette.SubText, TextAnchor.UpperRight);
-            UiKit.Place(_seats.rectTransform, Vector2.one, Vector2.one, new Vector2(-8, -31), new Vector2(90, 16));
+            _seats = UiKit.Label(root, "", 12, Palette.SubText, TextAnchor.MiddleRight);
+            // 확대 버튼(-6, 70px)의 바로 왼쪽에 2px 간격으로 고정한다.
+            UiKit.Place(_seats.rectTransform, Vector2.one, Vector2.one, new Vector2(-78, -5), new Vector2(70, 24));
 
             // 그래프 영역
             var chartRt = UiKit.Rect(root, "Chart");

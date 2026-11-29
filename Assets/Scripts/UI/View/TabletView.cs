@@ -6,6 +6,7 @@
 //  - 왼쪽 열: 1~4등 칸. 마우스를 올리면 그 플레이어의 이번 턴 수익률·누적 손익·추이(주변 암전)
 //  - 상단 오른쪽: 남은 시간 / 오른쪽: 완료 버튼 / 오른쪽 아래: 내 능력 상태 카드
 // 화면은 저장소(ClientStateStore) 값만 표시하고, 버튼은 GameClientController로 의도만 보낸다.
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using BlackWhale.Shared;
@@ -116,6 +117,8 @@ namespace BlackWhale.UI.View
         // 오버레이
         private Image _dim;
         private RectTransform _popup;
+        private string _popupPlayerId;
+        private RectTransform _popupAnchor;
 
         // 알림 감지용 이전 값
         private string _lastPhaseKey = "";
@@ -385,7 +388,7 @@ namespace BlackWhale.UI.View
             UiKit.Stretch(_abilityTitle.rectTransform, 10, 6, 4, 4);
             _abilityLabel = UiKit.Label(inner, "", 13, Palette.Text, TextAnchor.LowerLeft);
             UiKit.Stretch(_abilityLabel.rectTransform, 10, 26, 6, 4);
-            // 주식 모드 증강 목록: 새 증강이 맨 아래, 기존은 위로 밀림.
+            // 주식 모드 증강 목록: 내 증강 제목 바로 아래부터 위에서 아래로 표시.
             _augmentList = UiKit.Rect(inner, "AugmentList");
             UiKit.Stretch(_augmentList, 12, 26, 6, 6);
             UiKit.Hover(job.gameObject, () => ShowAllPlayersPopup(job.rectTransform), HidePopup);
@@ -449,8 +452,11 @@ namespace BlackWhale.UI.View
             bool show = s?.swapTurn == true && (s.phase == Protocol.Info || s.phase == Protocol.Investment || s.phase == Protocol.Reveal);
             if (!show) { _swapText.text = ""; return; }
             string me = _c.LocalPlayerId, target = SwapRules.ActingAccount(s, me), hunter = SwapRules.ControllerOf(s, me);
+            string targetName = LiveScreenModels.Name(s, target), hunterName = string.IsNullOrEmpty(hunter) ? "없음" : LiveScreenModels.Name(s, hunter);
             string text = "<color=" + SwapColor + "><b>교환 턴</b></color>  지금 <color=" + SwapColor + "><b>" + target + "</b></color>의 계좌를 운용 중 · 목표: <b>" + target + "를 최대한 떨어뜨리기</b>"
                 + "\n<size=14><color=#BBBBBB>견제왕(가장 많이 떨어뜨린 1명)은 그 하락률의 " + s.swapBonusPercent + "%를 수익률로 받음 · 내 계좌는 " + hunter + "가 운용 중</color></size>";
+            text = text.Replace(target, targetName);
+            if (!string.IsNullOrEmpty(hunter)) text = text.Replace(hunter, hunterName);
             if (_swapText.text != text) { _swapText.text = text; FitUnderline(_swapLine, _swapText); }
         }
 
@@ -510,6 +516,7 @@ namespace BlackWhale.UI.View
             _turnNoticeText.text = mine
                 ? "<size=23>지금 내 차례입니다!</size>  공용 정보 선택\n<size=13>공개할 기업을 선택하세요.</size>"
                 : "<size=20>" + state.publicSelectionPlayerId + " 님의 공용 정보 선택 차례</size>\n<size=13>다음 차례까지 공개되는 정보를 확인하세요.</size>";
+            if (!mine) _turnNoticeText.text = _turnNoticeText.text.Replace(state.publicSelectionPlayerId, LiveScreenModels.Name(state, state.publicSelectionPlayerId));
             FitBox(_turnNoticeBox, _turnNoticeText);
             _turnHighlight.SetAsLastSibling(); _turnNotice.SetAsLastSibling();
         }
@@ -554,6 +561,7 @@ namespace BlackWhale.UI.View
 
             _turnLabel.text = s == null ? "" : "<size=19>TURN " + s.turn + (s.stockSystem ? "/" + s.totalTurns : "") + "</size>\n<size=12>" + PhaseNames.ForState(s) + "</size>";
             RefreshRanks();
+            RefreshOpenPlayerPopup();
             _investmentPage.Refresh();
             _infoPage.Refresh();
             RefreshTurnIndicator();
@@ -562,7 +570,7 @@ namespace BlackWhale.UI.View
             _abilityTitle.text = s?.stockSystem == true ? (s.swapTurn ? SwapRules.ActingAccount(s, _c.LocalPlayerId) + " 증강" : "내 증강") : "내 고유능력";
             _abilityLabel.text = (AbilityCatalog.Get(ability)?.Name ?? "선택 대기") + "\n<size=11>클릭하여 상태 보기</size>";
             // 새로 얻은 증강이 맨 아래에 붙고, 기존 증강은 위로 밀려 올라간다. 왼쪽 정렬 + 앞에 '-'.
-            if (s?.stockSystem == true) { _abilityLabel.text = ""; RefreshAugmentList(Store.View?.portfolio?.augments ?? new string[0]); }
+            if (s?.stockSystem == true) { _abilityLabel.text = ""; RefreshAugmentList(Store.View?.portfolio); }
             else if (_augmentList != null && _augmentList.childCount > 0) { UiKit.Clear(_augmentList); _augmentKey = null; }
             UpdateTimer();
             _renderedPublic = Store.Public; _renderedView = Store.View;
@@ -590,7 +598,7 @@ namespace BlackWhale.UI.View
                     if (s.phase != Protocol.Lobby && s.phase != Protocol.Ended) UiSound.Play(UiSound.Kind.Turn); // 새 단계 시작음
                     // [실험] 교환 턴 시작: 화면 전체 안내 카드(누르거나 7초 뒤 닫힘)
                     if (s.swapTurn && s.phase == Protocol.Info)
-                        SwapFx.Intro(FxLayer, SwapRules.ActingAccount(s, _c.LocalPlayerId), SwapRules.ControllerOf(s, _c.LocalPlayerId), s.swapBonusPercent);
+                        SwapFx.Intro(FxLayer, LiveScreenModels.Name(s, SwapRules.ActingAccount(s, _c.LocalPlayerId)), LiveScreenModels.Name(s, SwapRules.ControllerOf(s, _c.LocalPlayerId)), s.swapBonusPercent);
                     // 화면 전환 효과: 도트 글리치 띠(대기실·종료·정산 결과 제외, 교환 턴 안내 카드가 뜨는 때도 제외)
                     else if (s.phase != Protocol.Lobby && s.phase != Protocol.Ended && s.phase != Protocol.Result)
                         PhaseTransitionFx.Play(FullFxLayer, (s.stockSystem ? s.turn + "/" + s.totalTurns : s.turn.ToString()) + "턴", PhaseNames.ForState(s));
@@ -654,7 +662,7 @@ namespace BlackWhale.UI.View
                 // [실험] 교환 턴: 먼저 '견제왕 발표'를 보여 주고, 끝난 뒤 평소 결과 연출을 이어서 보여 준다.
                 bool swapBoard = board.rows.Any(r => r != null && !string.IsNullOrEmpty(r.swapAccountId));
                 float lead = swapBoard ? SwapCeremonySeconds(board) : 0f;
-                if (swapBoard) SwapFx.Ceremony(fx, board.rows, _c.LocalPlayerId);
+                if (swapBoard) SwapFx.Ceremony(fx, board.rows, _c.LocalPlayerId, id => LiveScreenModels.Name(Store.Public, id));
                 int announceTurn = board.turn; bool announceFinal = board.gameComplete;
                 DelayedAction.Run(fx, lead, () => ResultAnnouncement.Play(FullFxLayer, announceTurn, announceFinal));
                 float afterAnnouncement = lead + 1.8f;
@@ -666,11 +674,11 @@ namespace BlackWhale.UI.View
                 }
                 // 역전: 직전 순위와 비교해 누가 누구를 제쳤는지
                 var reversal = ReversalFx.Describe(_fxRanks, board.rows.Where(r => r != null).Select(r => new KeyValuePair<string, int>(r.playerId, r.rank)),
-                    id => id == _c.LocalPlayerId ? id + "(나)" : id, out bool reversalMine, _c.LocalPlayerId);
+                    id => LiveScreenModels.Name(s, id), out bool reversalMine, _c.LocalPlayerId);
                 if (reversal != null) ReversalFx.Play(fx, reversal, reversalMine, afterAnnouncement + 0.8f);
                 foreach (var row in board.rows) if (row != null) { _fxAssets[row.playerId] = row.totalAssets; _fxRanks[row.playerId] = row.rank; }
-                ShowBanner(board.gameComplete ? (s.totalTurns > 0 ? s.totalTurns : 10) + "턴 최종 승자 · " + board.winnerPlayerId :
-                    board.turn + "턴 정산 완료 · 1위 " + top.playerId + " (" + DisplayFormat.Percent(top.turnReturnBps) + ")");
+                ShowBanner(board.gameComplete ? (s.totalTurns > 0 ? s.totalTurns : 10) + "턴 최종 승자 · " + LiveScreenModels.Name(s, board.winnerPlayerId) :
+                    board.turn + "턴 정산 완료 · 1위 " + LiveScreenModels.Name(s, top.playerId) + " (" + DisplayFormat.Percent(top.turnReturnBps) + ")");
             }
         }
 
@@ -692,6 +700,7 @@ namespace BlackWhale.UI.View
         // 순위 칸 애니메이션용: 직전에 보여 준 순서와 총자산
         private List<string> _shownOrder = new List<string>();
         private readonly Dictionary<string, long> _shownAssets = new Dictionary<string, long>();
+        private int _rankBaselineTurn = -1;
 
         /// <summary>정산 결과로 순서가 바뀌면 각 칸이 이전 자리에서 새 자리로 미끄러지듯 이동하고,
         /// 총자산은 이전 값에서 새 값으로 세어 올라간다(표시 효과만, 값은 서버 결과 그대로).</summary>
@@ -699,31 +708,49 @@ namespace BlackWhale.UI.View
         {
             var rows = RankRows();
             var order = rows.Select(r => r.PlayerId).ToList();
-            bool reordered = _shownOrder.Count > 0 && rows.Any(r => r.Rank > 0) && !order.SequenceEqual(_shownOrder);
+            bool reordered = _shownOrder.Count > 0 && !order.SequenceEqual(_shownOrder);
+            int currentTurn = Store.Public?.turn ?? 0;
+            bool suppressRankDelta = currentTurn != _rankBaselineTurn || currentTurn <= 0 || Store.Public?.phase == Protocol.Lobby;
             for (int i = 0; i < _slots.Count; i++)
             {
                 var row = i < rows.Count ? rows[i] : null;
-                int from = reordered && row != null ? _shownOrder.IndexOf(row.PlayerId) : -1;
+                int from = !suppressRankDelta && reordered && row != null ? _shownOrder.IndexOf(row.PlayerId) : -1;
                 long? prevAssets = null;
-                if (row?.Score != null && _shownAssets.TryGetValue(row.PlayerId, out var before)) prevAssets = before;
+                if (row != null && row.HasAssets && _shownAssets.TryGetValue(row.PlayerId, out var before)) prevAssets = before;
                 _slots[i].Set(row, _c.LocalPlayerId, from, prevAssets, i * 0.08f);
             }
             _shownOrder = order;
+            _rankBaselineTurn = currentTurn;
             foreach (var r in rows)
-                if (r.Score != null) _shownAssets[r.PlayerId] = r.Score.totalAssets;
+                if (r.HasAssets) _shownAssets[r.PlayerId] = r.DisplayAssets;
         }
 
         /// <summary>정산 결과가 있으면 순위대로, 없으면 참가자 순서대로.</summary>
         internal List<RankRow> RankRows()
         {
             var board = Store.Scoreboard;
-            if (board?.rows != null && board.rows.Length > 0)
+            bool liveStock = Store.Public?.stockSystem == true && Store.Public.turn > 0 && Store.Public.phase != Protocol.Lobby;
+            bool currentBoard = board?.rows != null && board.rows.Length > 0 && Store.Public != null
+                && board.turn == Store.Public.turn && (Store.Public.phase == Protocol.Result || Store.Public.phase == Protocol.Ended);
+            if (!liveStock && currentBoard)
                 return board.rows.OrderBy(r => r.rank).ThenBy(r => r.playerId)
-                    .Select(r => new RankRow { PlayerId = r.playerId, Name = LiveScreenModels.Name(Store.Public, r.playerId), Rank = r.rank, Score = r }).ToList();
+                    .Select(r => new RankRow { PlayerId = r.playerId, Name = LiveScreenModels.Name(Store.Public, r.playerId), Rank = r.rank, Score = r,
+                        AugmentProgress = Store.Public.players?.FirstOrDefault(p => p.playerId == r.playerId)?.augmentProgress,
+                        RealizedAugmentBonus = Store.Public.players?.FirstOrDefault(p => p.playerId == r.playerId)?.realizedAugmentBonus ?? 0 }).ToList();
 
             var players = Store.Public?.players;
             if (players == null) return new List<RankRow>();
-            return players.Select(p => new RankRow { PlayerId = p.playerId, Name = LiveScreenModels.Name(Store.Public, p.playerId), Rank = 0, Connected = p.connected }).ToList();
+            var initial = (Store.Public.initialPlayerOrder ?? players.Select(p => p.playerId).ToArray())
+                .Select((id, index) => new { id, index }).ToDictionary(x => x.id, x => x.index);
+            var live = (Store.Public.liveAssets ?? new LiveAssetRow[0]).ToDictionary(x => x.playerId, x => x.totalAssets);
+            bool hasChanged = liveStock && live.Values.Any(v => v != StockRules.InitialAssets);
+            var rows = players.Select(p => new RankRow {
+                PlayerId = p.playerId, Name = LiveScreenModels.Name(Store.Public, p.playerId), Rank = 0, Connected = p.connected,
+                LiveAssets = live.TryGetValue(p.playerId, out var value) ? value : (long?)null, AugmentProgress = p.augmentProgress,
+                RealizedAugmentBonus = p.realizedAugmentBonus
+            });
+            return (hasChanged ? rows.OrderByDescending(r => r.DisplayAssets) : rows.OrderBy(r => initial.TryGetValue(r.PlayerId, out var i) ? i : int.MaxValue))
+                .Select((r, index) => { r.Rank = hasChanged ? index + 1 : 0; return r; }).ToList();
         }
 
         // ------------------------------------------------------------------
@@ -836,6 +863,8 @@ namespace BlackWhale.UI.View
                 : PhaseNames.Korean(s.phase);
             _timerText.text = "<size=11>" + (remain == 0 ? "서버 진행 대기" : what) + "</size>\n<size=26><color=#" + ColorUtility.ToHtmlStringRGB(Palette.TimerRed) + ">" + DisplayFormat.Clock(remain) + "</color></size>";
             UpdateTimerBar(s);
+            // 시간 숫자에 남아 있는 고정 빨간색 Rich Text 태그를 제거해 시간대별 색상이 적용되게 한다.
+            _timerText.text = _timerText.text.Replace("<color=#" + ColorUtility.ToHtmlStringRGB(Palette.TimerRed) + ">", "").Replace("</color>", "");
             if (s.developerMode && !PhaseClock.HasDeadline(s)) _timerText.text = "<size=11>개발자 모드 · " + what + "</size>\n<size=22><b>수동 진행</b></size>";
             int timerBand = remain <= 3 ? 3 : remain <= 5 ? 2 : remain <= 15 ? 1 : 0;
             Color timerWarning = new Color32(0xFF, 0xD1, 0x54, 0xFF);
@@ -880,21 +909,44 @@ namespace BlackWhale.UI.View
             _timerBar.rectTransform.anchorMax = new Vector2(f, 1);
         }
 
-        private void RefreshAugmentList(string[] augments)
+        private void RefreshAugmentList(PortfolioState portfolio)
         {
-            string key = string.Join(",", augments);
+            string[] augments = portfolio?.augments ?? new string[0];
+            string key = string.Join(",", augments) + "|" + string.Join(";", (portfolio?.holdings ?? new PortfolioHolding[0]).Select(h =>
+                h.companyId + ":" + h.buyDays + ":" + h.heldDays + ":" + h.steadyBuyReady + ":" + h.holdToEndReady + ":" + h.estimatedAugmentBonus));
             if (key == _augmentKey) return;
             _augmentKey = key; UiKit.Clear(_augmentList);
-            const float rowHeight = 20f;
+            const float rowHeight = 48f;
             for (int i = 0; i < augments.Length; i++)
             {
-                float y = (augments.Length - 1 - i) * rowHeight; // 마지막(새) 증강이 맨 아래
                 var row = UiKit.Rect(_augmentList, "Augment_" + augments[i]);
-                row.anchorMin = new Vector2(0, 0); row.anchorMax = new Vector2(1, 0); row.pivot = new Vector2(0, 0);
-                row.offsetMin = new Vector2(0, y); row.offsetMax = new Vector2(0, y + rowHeight);
-                var label = UiKit.Label(row, "- " + StockRules.Name(augments[i]), 13, Palette.Text, TextAnchor.MiddleLeft);
-                label.horizontalOverflow = HorizontalWrapMode.Overflow;
+                row.anchorMin = new Vector2(0, 1); row.anchorMax = new Vector2(1, 1); row.pivot = new Vector2(0, 1);
+                row.offsetMin = new Vector2(0, -(i + 1) * rowHeight); row.offsetMax = new Vector2(0, -i * rowHeight);
+                var label = UiKit.Label(row, "- " + StockRules.Name(augments[i]) + "\n<size=9>" + AugmentProgressLine(augments[i], portfolio?.holdings) + "</size>", 11, Palette.Text, TextAnchor.MiddleLeft);
+                label.horizontalOverflow = HorizontalWrapMode.Wrap;
+                label.verticalOverflow = VerticalWrapMode.Overflow;
+                label.resizeTextForBestFit = true;
+                label.resizeTextMinSize = 8;
+                label.resizeTextMaxSize = 11;
             }
+        }
+
+        private static string AugmentProgressLine(string id, PortfolioHolding[] holdings)
+        {
+            var active = (holdings ?? new PortfolioHolding[0]).Where(h => h.shares > 0).ToArray();
+            if (id == "STEADY_BUY")
+            {
+                var rows = active.OrderByDescending(v => v.shares).ThenBy(v => v.companyId).Take(2).ToArray();
+                if (rows.Length == 0) return "아직 매수 전";
+                return string.Join("\n", rows.Select(h => h.companyId + "\n매수일 " + Math.Min(2, h.buyDays) + "/2 · 보유일 " + Math.Min(12, h.heldDays) + "/12" + (h.steadyBuyReady ? " ✓" : "")));
+            }
+            if (id == "HOLD_TO_END")
+            {
+                var rows = active.OrderByDescending(v => v.shares).ThenBy(v => v.companyId).Take(2).ToArray();
+                if (rows.Length == 0) return "아직 보유 전";
+                return string.Join("\n", rows.Select(h => h.companyId + "\n보유일 " + Math.Min(25, h.heldDays) + "/25" + (h.holdToEndReady ? " ✓" : " · 1턴 끝까지 보유 필요")));
+            }
+            return "효과 적용 중";
         }
 
         private void UpdateBanner()
@@ -962,6 +1014,8 @@ namespace BlackWhale.UI.View
         internal void ShowPlayerPopup(RankRow row, RectTransform slot)
         {
             if (row == null) return;
+            _popupPlayerId = row.PlayerId;
+            _popupAnchor = slot;
             bool stock = Store.Public?.stockSystem == true;
             var popup = OpenPopup(stock ? new Vector2(460, 540) : new Vector2(320, 230));
             PositionNextTo(popup, slot, rightSide: true);
@@ -972,7 +1026,8 @@ namespace BlackWhale.UI.View
                 ShowStockPlayerPopup(popup, row, r);
                 return;
             }
-            string title = "<b>" + row.PlayerId + (row.PlayerId == _c.LocalPlayerId ? " (나)" : "") + "</b>";
+            string displayName = string.IsNullOrEmpty(row.Name) ? row.PlayerId : row.Name;
+            string title = "<b>" + displayName + "</b>";
             string body = r == null
                 ? "\n<color=#B39C74>아직 정산 결과가 없습니다.</color>"
                 : "\n이번 턴 수익률  <b><color=#" + ColorUtility.ToHtmlStringRGB(Palette.ForBps(r.turnReturnBps)) + ">" + DisplayFormat.Percent(r.turnReturnBps) + "</color></b>"
@@ -1005,12 +1060,41 @@ namespace BlackWhale.UI.View
 
         private void ShowStockPlayerPopup(RectTransform popup, RankRow row, ScoreRow score)
         {
-            string title = "<b>" + row.PlayerId + (row.PlayerId == _c.LocalPlayerId ? " (나)" : "") + "</b>";
-            string summary = score == null
+            string displayName = string.IsNullOrEmpty(row.Name) ? row.PlayerId : row.Name;
+            string title = "<b>" + displayName + "</b>";
+            string summary;
+            if (score == null && row.LiveAssets.HasValue)
+            {
+                long liveAssets = row.LiveAssets.Value;
+                long cumulativeProfit = liveAssets - StockRules.InitialAssets;
+                double returnBps = StockRules.InitialAssets <= 0 ? 0d
+                    : (double)cumulativeProfit * 10000d / StockRules.InitialAssets;
+                int cumulativeReturnBps = returnBps <= int.MinValue ? int.MinValue
+                    : returnBps >= int.MaxValue ? int.MaxValue : (int)returnBps;
+                summary = "\n누적 손익 <b>" + DisplayFormat.SignedMoney(cumulativeProfit) + "</b> · 누적 수익률 <b>"
+                    + DisplayFormat.Percent(cumulativeReturnBps) + "</b>"
+                    + "\n총자산 <b>" + DisplayFormat.Money(liveAssets) + "</b>";
+            }
+            else
+                summary = score == null && !row.LiveAssets.HasValue
                 ? "\n<color=#7A6748>아직 정산 결과가 없습니다.</color>"
                 : "\n이번 턴 수익률 <b><color=#" + ColorUtility.ToHtmlStringRGB(Palette.ForBps(score.turnReturnBps)) + ">" + DisplayFormat.Percent(score.turnReturnBps) + "</color></b>"
                   + "\n누적 손익 <b>" + DisplayFormat.SignedMoney(score.cumulativeProfit) + "</b> · 누적 수익률 <b>" + DisplayFormat.Percent(score.cumulativeReturnBps) + "</b>"
                   + "\n총자산 <b>" + DisplayFormat.Money(score.totalAssets) + "</b>";
+            ;
+            if (score != null && (score.turnBaseProfit != 0 || score.augmentBonus != 0))
+                summary += "\n기본 수익 <b>" + DisplayFormat.SignedMoney(score.turnBaseProfit) + "</b> · 증강 보너스 <b>" + DisplayFormat.SignedMoney(score.augmentBonus) + "</b> (" + DisplayFormat.Percent(score.augmentBonusReturnBps) + ")";
+            else if (score == null && row.AugmentProgress != null)
+            {
+                long estimatedBonus = row.RealizedAugmentBonus + row.AugmentProgress.Sum(h => h.estimatedAugmentBonus);
+                int estimatedBps = StockRules.InitialAssets == 0 ? 0 : (int)(estimatedBonus * 10000L / StockRules.InitialAssets);
+                if (estimatedBonus != 0)
+                {
+                    string bonusLabel = row.RealizedAugmentBonus != 0 && row.AugmentProgress.All(h => h.estimatedAugmentBonus == 0)
+                        ? "증강 보너스" : "예상 증강 보너스";
+                    summary += "\n" + bonusLabel + " <b>" + DisplayFormat.SignedMoney(estimatedBonus) + "</b> (" + DisplayFormat.Percent(estimatedBps) + ")";
+                }
+            }
             var summaryText = UiKit.Label(popup, title + summary, 14, Palette.Text, TextAnchor.UpperLeft);
             // 총자산 아래에 바로 증강 영역이 이어지도록 요약 영역의 하단 여백을 줄입니다.
             UiKit.Stretch(summaryText.rectTransform, 14, 10, 14, 130);
@@ -1033,8 +1117,9 @@ namespace BlackWhale.UI.View
 
                 var artwork = AugmentArtwork.Create(item.transform, id, 82);
                 UiKit.Place(artwork, new Vector2(0, .5f), new Vector2(0, .5f), new Vector2(8, 0), new Vector2(82, 82));
+                string progress = AugmentProgressLine(id, row.AugmentProgress);
                 var detail = UiKit.Label(item.transform,
-                    "<b>" + StockRules.Name(id) + "</b>\n" + StockRules.Description(id),
+                    "<b>" + StockRules.Name(id) + "</b>\n" + progress + "\n" + StockRules.Description(id),
                     13, Palette.Text, TextAnchor.MiddleLeft);
                 UiKit.Stretch(detail.rectTransform, 104, 8, 8, 8);
             }
@@ -1066,7 +1151,7 @@ namespace BlackWhale.UI.View
             }
 
             var legend = string.Join("    ", board.rows.OrderBy(r => r.playerId).Select(r =>
-                "<color=#" + ColorUtility.ToHtmlStringRGB(Palette.Player(r.playerId)) + ">■</color> " + r.playerId + " " + DisplayFormat.Percent(r.cumulativeReturnBps)));
+                "<color=#" + ColorUtility.ToHtmlStringRGB(Palette.Player(r.playerId)) + ">■</color> " + LiveScreenModels.Name(Store.Public, r.playerId) + " " + DisplayFormat.Percent(r.cumulativeReturnBps)));
             var legendText = UiKit.Label(popup, legend, 12, Palette.Text, TextAnchor.UpperLeft);
             UiKit.Stretch(legendText.rectTransform, 14, 34, 14, 10);
             AddTrendChart(popup, board.rows, new Vector2(14, 14), 160);
@@ -1143,8 +1228,19 @@ namespace BlackWhale.UI.View
 
         internal void HidePopup()
         {
+            _popupPlayerId = null;
+            _popupAnchor = null;
             _dim.gameObject.SetActive(false);
             _popup.gameObject.SetActive(false);
+        }
+
+        private void RefreshOpenPlayerPopup()
+        {
+            if (_popup == null || !_popup.gameObject.activeSelf || string.IsNullOrEmpty(_popupPlayerId) || _popupAnchor == null)
+                return;
+            var row = RankRows().FirstOrDefault(r => r.PlayerId == _popupPlayerId);
+            if (row == null) { HidePopup(); return; }
+            ShowPlayerPopup(row, _popupAnchor);
         }
     }
 
@@ -1155,13 +1251,18 @@ namespace BlackWhale.UI.View
         public int Rank;
         public bool Connected = true;
         public ScoreRow Score;
+        public long? LiveAssets;
+        public PortfolioHolding[] AugmentProgress;
+        public long RealizedAugmentBonus;
+        public bool HasAssets => LiveAssets.HasValue || Score != null;
+        public long DisplayAssets => LiveAssets ?? Score?.totalAssets ?? 0;
     }
 
     internal sealed class RankSlot
     {
         private readonly int _index;
-        private readonly Image _border, _icon;
-        private readonly Text _text, _assets, _rank;
+        private readonly Image _border, _icon, _iconFrame;
+        private readonly Text _text, _assets, _rank, _rankDelta;
         private readonly RectTransform _rt;
         private RankRow _row;
         private string _delta = "";
@@ -1183,6 +1284,7 @@ namespace BlackWhale.UI.View
             // 얼굴 아이콘(플레이어 색으로 물든 도트 얼굴) + 어두운 받침
             var iconBack = UiKit.Panel(inner.transform, "IconBack", new Color32(0x1A, 0x12, 0x0C, 0xFF), rounded: true);
             UiKit.Place(iconBack.rectTransform, new Vector2(0, .5f), new Vector2(0, .5f), new Vector2(8, 0), new Vector2(36, 36));
+            _iconFrame = iconBack;
             _icon = UiKit.Panel(iconBack.transform, "PlayerFace", Color.white);
             _icon.sprite = UiKit.PixelFace; _icon.preserveAspect = true;
             UiKit.Stretch(_icon.rectTransform, 3, 3, 3, 3);
@@ -1197,7 +1299,12 @@ namespace BlackWhale.UI.View
             _rank.horizontalOverflow = HorizontalWrapMode.Overflow;
             _rank.rectTransform.anchorMin = new Vector2(1, 1); _rank.rectTransform.anchorMax = new Vector2(1, 1);
             _rank.rectTransform.pivot = new Vector2(1, 1);
-            _rank.rectTransform.anchoredPosition = new Vector2(-6, -4); _rank.rectTransform.sizeDelta = new Vector2(60, 14);
+            _rank.rectTransform.anchoredPosition = new Vector2(-32, -4); _rank.rectTransform.sizeDelta = new Vector2(34, 14);
+            _rankDelta = UiKit.Label(inner.transform, "", 11, Palette.SubText, TextAnchor.UpperRight);
+            _rankDelta.horizontalOverflow = HorizontalWrapMode.Overflow;
+            _rankDelta.rectTransform.anchorMin = new Vector2(1, 1); _rankDelta.rectTransform.anchorMax = new Vector2(1, 1);
+            _rankDelta.rectTransform.pivot = new Vector2(1, 1);
+            _rankDelta.rectTransform.anchoredPosition = new Vector2(-6, -4); _rankDelta.rectTransform.sizeDelta = new Vector2(26, 14);
             // 아래 작은 줄: 총자산
             _assets = UiKit.Label(inner.transform, "", 11, Palette.SubText, TextAnchor.UpperLeft);
             _assets.name = "RankAssets";
@@ -1215,6 +1322,7 @@ namespace BlackWhale.UI.View
         public void Set(RankRow row, string localPlayerId, int fromIndex = -1, long? prevAssets = null, float delay = 0f)
         {
             bool samePlayer = _row != null && row != null && _row.PlayerId == row.PlayerId;
+            if (_row != null && (!samePlayer || row == null)) RankRiseFlameFx.Stop(_iconFrame.rectTransform);
             _row = row;
             _rt.gameObject.SetActive(row != null);
             if (row == null) return;
@@ -1225,23 +1333,129 @@ namespace BlackWhale.UI.View
                 _delta = up ? " <color=#FF4D4F>▲" + (fromIndex - _index) + "</color>" : " <color=#3D8BFF>▼" + (_index - fromIndex) + "</color>";
                 if (up) _rt.SetAsLastSibling(); // 올라오는 칸이 위에 보이게
                 UiAnim.Slide(_rt, PositionOf(fromIndex), PositionOf(_index), UiAnim.SlideSeconds, delay);
-                if (up) UiAnim.Pulse(_rt, delay + UiAnim.SlideSeconds * 0.8f, 1.1f);
+                if (up) {
+                    UiAnim.Pulse(_rt, delay + UiAnim.SlideSeconds * 0.8f, 1.1f);
+                    if (row.PlayerId == localPlayerId) RankRiseFlameFx.Play(_iconFrame.rectTransform, delay + UiAnim.SlideSeconds * 0.75f);
+                }
+                else if (row.PlayerId == localPlayerId) RankRiseFlameFx.Stop(_iconFrame.rectTransform);
             }
             else if (fromIndex >= 0 || !samePlayer) _delta = "";
 
             // 누구인지는 왼쪽 얼굴 아이콘 색으로 구분
             _icon.color = Palette.Player(row.PlayerId);
-            _rank.text = (row.Rank > 0 ? row.Rank + "등" : "") + _delta;
-            string me = row.PlayerId == localPlayerId ? " (나)" : "";
+            _rank.text = row.Rank > 0 ? row.Rank + "등" : "";
+            _rankDelta.text = _delta;
             string dot = "<color=#" + ColorUtility.ToHtmlStringRGB(Palette.Player(row.PlayerId)) + ">●</color> ";
-            _text.text = dot + row.PlayerId + me + (row.Connected ? "" : " " + Palette.BadText("<size=10>끊김</size>"));
-            _text.text = dot + (string.IsNullOrEmpty(row.Name) ? row.PlayerId : row.Name) + me + (row.Connected ? "" : " " + Palette.BadText("<size=10>끊김</size>"));
+            _text.text = dot + (string.IsNullOrEmpty(row.Name) ? row.PlayerId : row.Name)
+                + (row.Connected ? "" : " " + Palette.BadText("<size=10>끊김</size>"));
             bool mine = row.PlayerId == localPlayerId;
-            _border.color = mine ? new Color32(0x33, 0x24, 0x16, 0xFF) : Palette.Card; // 내 칸은 살짝 밝게
-
+            _rt.GetComponent<Image>().color = mine ? Palette.Player(localPlayerId) : Palette.CardBorder;
+            _border.color = Palette.Card;
+            if (row.LiveAssets.HasValue)
+            {
+                long liveNow = row.LiveAssets.Value;
+                UiAnim.Count(_assets, prevAssets ?? liveNow, liveNow, v => DisplayFormat.Money(v), UiAnim.CountSeconds, delay);
+                return;
+            }
             if (row.Score == null) { _assets.text = row.Connected ? "대기 중" : Palette.BadText("연결 끊김"); return; }
-            long now = row.Score.totalAssets;
+            long now = row.DisplayAssets;
             UiAnim.Count(_assets, prevAssets ?? now, now, v => DisplayFormat.Money(v), UiAnim.CountSeconds, delay);
+        }
+    }
+
+    /// <summary>본인 순위가 상승할 때만 카드 외곽에 표시되는 청색 화염 효과.</summary>
+    internal sealed class RankRiseFlameFx : MonoBehaviour
+    {
+        private static Sprite _auraSprite;
+        private Image _aura;
+        private readonly List<Image> _lightning = new List<Image>();
+        private float _elapsed;
+        private static readonly Vector2[] LightningPoints = {
+            new Vector2(-14, 12), new Vector2(-9, 16),
+            new Vector2(14, 11), new Vector2(10, 16),
+            new Vector2(-14, -10), new Vector2(-8, -15),
+            new Vector2(14, -11), new Vector2(9, -15)
+        };
+        private static readonly float[] LightningAngles = { 32f, -48f, -32f, 48f, -42f, 38f, 42f, -38f };
+
+        public static void Play(RectTransform target, float delay)
+        {
+            var old = target.GetComponent<RankRiseFlameFx>();
+            if (old != null) Destroy(old);
+            var fx = target.gameObject.AddComponent<RankRiseFlameFx>();
+            fx._elapsed = -delay;
+            fx.Build(target);
+        }
+
+        public static void Stop(RectTransform target)
+        {
+            var fx = target != null ? target.GetComponent<RankRiseFlameFx>() : null;
+            if (fx != null) Destroy(fx);
+        }
+
+        private void Build(RectTransform target)
+        {
+            if (_auraSprite == null)
+            {
+                var texture = Resources.Load<Texture2D>("UI/blue_aura");
+                if (texture != null)
+                {
+                    _auraSprite = Sprite.Create(texture, new Rect(0, 0, texture.width, texture.height),
+                        new Vector2(0.5f, 0.5f), 100f);
+                    _auraSprite.name = "RankRiseBlueAura";
+                }
+            }
+
+            if (_auraSprite != null)
+            {
+                _aura = UiKit.Panel(target, "RankRiseBlueAura", Color.white, rounded: false, raycast: false);
+                _aura.sprite = _auraSprite;
+                _aura.preserveAspect = true;
+                UiKit.Place(_aura.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+                    new Vector2(1, 3), new Vector2(64, 64));
+                _aura.transform.SetAsFirstSibling();
+            }
+
+            for (int i = 0; i < LightningPoints.Length; i++)
+            {
+                var bolt = UiKit.Panel(target, "RankRiseLightning" + i,
+                    new Color(0.52f, 0.9f, 1f, 0f), rounded: true, raycast: false);
+                UiKit.Place(bolt.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+                    LightningPoints[i], new Vector2(2.2f, 7f));
+                bolt.rectTransform.localRotation = Quaternion.Euler(0, 0, LightningAngles[i]);
+                bolt.transform.SetAsLastSibling();
+                _lightning.Add(bolt);
+            }
+        }
+
+        private void Update()
+        {
+            _elapsed += Time.unscaledDeltaTime;
+            if (_elapsed < 0) return;
+            float fade = Mathf.Clamp01(_elapsed / 0.35f);
+            if (_aura != null)
+            {
+                _aura.color = new Color(0.9f, 0.98f, 1f, fade * 0.9f);
+            }
+            for (int i = 0; i < _lightning.Count; i++)
+            {
+                var bolt = _lightning[i];
+                if (bolt == null) continue;
+                float phase = _elapsed * (7.5f + i * 0.35f) + i * 1.9f;
+                float flicker = Mathf.Pow((Mathf.Sin(phase) + 1f) * 0.5f, 4f);
+                float driftX = Mathf.Sin(_elapsed * (1.8f + i * 0.12f) + i) * 1.1f;
+                float driftY = Mathf.Cos(_elapsed * (2.2f + i * 0.09f) + i * 0.7f) * 0.8f;
+                bolt.color = new Color(0.52f, 0.9f, 1f, fade * (0.08f + flicker * 0.92f));
+                bolt.rectTransform.anchoredPosition = LightningPoints[i] + new Vector2(driftX, driftY);
+                bolt.rectTransform.localRotation = Quaternion.Euler(0, 0,
+                    LightningAngles[i] + Mathf.Sin(_elapsed * 2.4f + i) * 8f);
+            }
+        }
+
+        private void OnDestroy()
+        {
+            if (_aura != null) Destroy(_aura.gameObject);
+            foreach (var bolt in _lightning) if (bolt != null) Destroy(bolt.gameObject);
         }
     }
 }

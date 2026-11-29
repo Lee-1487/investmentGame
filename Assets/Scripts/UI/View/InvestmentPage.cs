@@ -1049,7 +1049,7 @@ namespace BlackWhale.UI.View
                 string color = ColorUtility.ToHtmlStringRGB(Palette.ForBps(r.turnReturnBps));
                 sb.Append(me ? "<b>" : "")
                   .Append(r.rank).Append("등        ")
-                  .Append(r.playerId).Append(me ? " (나)" : "      ").Append("        ")
+                  .Append(LiveScreenModels.Name(_c.Store.Public, r.playerId)).Append(me ? " (나)" : "      ").Append("        ")
                   .Append(DisplayFormat.Money(r.totalAssets)).Append("        ")
                   .Append("<color=#").Append(color).Append(">").Append(DisplayFormat.Percent(r.turnReturnBps)).Append("</color>        ")
                   .Append(DisplayFormat.SignedMoney(r.cumulativeProfit))
