@@ -31,6 +31,9 @@ namespace BlackWhale.UI.View
             public RectTransform MineBadge;    // '내 n주 · 매매 가능'
             public Text MineBadgeText;
             public Image Shade;                // 미보유 기업 흐린 덮개
+            public Button Leverage;            // [실험] 풀베팅: 레버리지 사용 버튼(두 번 눌러 확정)
+            public Text LeverageText;
+            public float LeverageArmedUntil;
         }
         // 연출(D): 현재 차례 시간 막대·긴박감·내 차례 알림
         private Image currentBar;
@@ -332,6 +335,20 @@ namespace BlackWhale.UI.View
             .Sum(v => v.shares + v.reserved) ?? 0;
         private void BuildLiveControls(RectTransform parent, Card card, string id)
         {
+            if (id != "BANK")
+            {
+                // [실험] 풀베팅: 카드 오른쪽 위(확대 버튼 왼쪽). 실수 방지로 3초 안에 한 번 더 눌러야 건다.
+                card.Leverage = UiKit.Button(parent, "레버리지", 11, Palette.Maroon, Palette.MaroonText, () =>
+                {
+                    if (!LeverageRules.CanUse(State, Portfolio, id)) return;
+                    if (Time.unscaledTime > card.LeverageArmedUntil) { card.LeverageArmedUntil = Time.unscaledTime + 3f; RefreshCards(); return; }
+                    card.LeverageArmedUntil = 0; controller.UseLeverage(id);
+                });
+                card.Leverage.name = "Leverage_" + id;
+                card.LeverageText = card.Leverage.GetComponentInChildren<Text>();
+                UiKit.Place((RectTransform)card.Leverage.transform, Vector2.one, Vector2.one, new Vector2(-70, -5), new Vector2(78, 22));
+                card.Leverage.gameObject.SetActive(false);
+            }
             var controls = UiKit.Rect(parent, "LiveOrders_" + id);
             controls.anchorMin = Vector2.zero; controls.anchorMax = new Vector2(1, 0);
             controls.offsetMin = new Vector2(4, 2); controls.offsetMax = new Vector2(-4, 62);
@@ -361,6 +378,20 @@ namespace BlackWhale.UI.View
             }
         }
 
+        /// <summary>[실험] 풀베팅 버튼: 쓸 수 있으면 "레버리지", 건 기업이면 현재 누적 수익률·청산 표시, 그 외에는 숨김.</summary>
+        private bool RefreshLeverage(Card card, string id)
+        {
+            if (card.Leverage == null) return false;
+            string label = LeverageRules.Label(Portfolio, id);
+            bool usable = LeverageRules.CanUse(State, Portfolio, id) && !controller.Store.HasPending(LeverageRules.Use);
+            bool show = State.phase == Protocol.Investment && (label != "" || usable);
+            card.Leverage.gameObject.SetActive(show);
+            if (!show) return false;
+            card.Leverage.interactable = usable;
+            card.LeverageText.text = label != "" ? label : Time.unscaledTime <= card.LeverageArmedUntil ? "한 번 더 ×2" : "레버리지 ×2";
+            card.LeverageText.color = label == "" ? Palette.MaroonText : Portfolio.leverageLiquidated ? Palette.DisabledText : Palette.ForBps(Portfolio.leverageReturnBps);
+            return true;
+        }
         private void Commit(string id)
         {
             if (Editable && targets[id] != Holding(id)) controller.TradeShares(new[] { new ShareOrder { companyId = id, targetShares = targets[id] } });
@@ -375,7 +406,7 @@ namespace BlackWhale.UI.View
                 ? (Editable ? "내 차례 · 남은 매수 " + Portfolio.draftSharesRemaining + "/15주" : pending ? "매수 처리 중" : State.currentPlayerId + " 차례") + " · 보유 " + Portfolio.usedSlots + "/30주 · BANK " + Portfolio.CashSlots + "주"
                 : State.phase == Protocol.Info ? "정보 탐색 · 차트를 누르면 크게 볼 수 있습니다."
                 : State.phase == Protocol.Investment && State.swapTurn ? "<color=#FF6B6B><b>교환 턴</b></color> · <b>" + Me + " 계좌</b>를 조종 중 · 내릴 기업을 사서 최대한 떨어뜨리세요 · 현재 " + StockRules.CurrentDay(State, Portfolio) + "/30일차"
-                : State.phase == Protocol.Investment ? "실시간 매매 · 현재 " + StockRules.CurrentDay(State, Portfolio) + "/30일차 · "
+                : State.phase == Protocol.Investment ? (State.leverageCount > 0 ? "<color=#FF6B6B><b>레버리지 " + State.leverageCount + "명</b></color> · " : "") + "실시간 매매 · 현재 " + StockRules.CurrentDay(State, Portfolio) + "/30일차 · "
                     + (State.lobbySettings?.daySeconds ?? StockRules.DaySeconds) + "초/일 · 실선 매수 · 점선 매도 · 색상은 참가자별"
                 : "확정된 기업별 주식 현황 · 차트를 눌러 확인하세요.";
             foreach (var pair in cards)
@@ -407,7 +438,8 @@ namespace BlackWhale.UI.View
                 card.TradableDot.gameObject.SetActive(tradable);
                 card.Shade.gameObject.SetActive(false);
                 card.Heading.rectTransform.offsetMin = new Vector2(tradable ? 22 : 10, card.Heading.rectTransform.offsetMin.y);
-                card.Heading.rectTransform.offsetMax = new Vector2(-70, card.Heading.rectTransform.offsetMax.y);
+                bool leverageShown = RefreshLeverage(card, id);
+                card.Heading.rectTransform.offsetMax = new Vector2(leverageShown ? -150 : -70, card.Heading.rectTransform.offsetMax.y);
                 card.Owners.text = string.Join("  ", owners.Select(o => "<color=#" + ColorUtility.ToHtmlStringRGB(Palette.Player(o.playerId)) + ">" + o.playerId + " ■" + (o.shares + o.reserved) + "</color>"));
                 if (State.phase == Protocol.Investment && id != "BANK")
                     card.Owners.text = "잔여 " + Math.Max(0, total - used) + "/" + total + "주  ·  " + card.Owners.text;

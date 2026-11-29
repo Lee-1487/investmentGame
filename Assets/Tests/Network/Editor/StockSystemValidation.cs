@@ -481,7 +481,7 @@ namespace BlackWhale.Tests
             bool rejected = false;
             try { BlackWhale.Network.RequestJsonValidator.Validate("{\"command\":{\"payload\":{\"shareOrders\":[{\"companyId\":\"AI\",\"targetShares\":1.5}]}}}"); } catch (FormatException) { rejected = true; }
             Check(rejected, "share count cannot be fractional or coerced by JSON decoding");
-            Check(StockRules.Augments.Length == 8 && StockRules.Augments.All(id => StockRules.Description(id).Length > 0), "all eight augments defined");
+            Check(StockRules.Augments.Length == 9 && StockRules.Augments.All(id => StockRules.Description(id).Length > 0), "all nine augments defined (eight + leverage)");
         }
         private static void HiddenLossControl()
         {

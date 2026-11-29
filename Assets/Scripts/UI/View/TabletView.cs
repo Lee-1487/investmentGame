@@ -107,6 +107,10 @@ namespace BlackWhale.UI.View
         private Text _turnNoticeText;
         private Image _turnNoticeBackground;
         private string _lastPublicSelector = "";
+        // [실험] 풀베팅 알림: 이번 턴에 본 레버리지·청산 수, 일차 알림 대신 보여 줄 남은 횟수
+        private string _leverageKey = "";
+        private int _lastLeverageCount, _lastLiquidationCount, _leverageAlertDays;
+        private string _leverageAlert = "";
         private Button _doneButton;
         private Button _developerTimer, _developerPrevious, _developerReset;
         private Button _pauseButton;
@@ -591,6 +595,37 @@ namespace BlackWhale.UI.View
             _renderedPublic = Store.Public; _renderedView = Store.View;
         }
 
+        /// <summary>[실험] 풀베팅: 누가 걸었는지는 숨기고 "누군가 걸었다 / 청산당했다"만 모두에게 알린다.</summary>
+        private void DetectLeverage(PublicState s)
+        {
+            string key = s.turn + "|" + s.developerRevision;
+            if (key != _leverageKey) { _leverageKey = key; _lastLeverageCount = s.leverageCount; _lastLiquidationCount = s.liquidationCount; _leverageAlertDays = 0; _mineLeverageAnnouncedTurn = 0; return; }
+            if (s.phase != Protocol.Investment) return;
+            var p = Store.View?.portfolio;
+            string message = null;
+            if (s.liquidationCount > _lastLiquidationCount)
+                message = p != null && p.leverageTurn == s.turn && p.leverageLiquidated && !s.swapTurn
+                    ? Palette.BadText("<b>강제 청산!</b>") + " 내 레버리지가 -30%에 닿아 " + p.leverageCompany + " 주식이 모두 팔렸습니다."
+                    : Palette.BadText("<b>누군가의 레버리지가 강제 청산되었다!</b>");
+            else if (s.leverageCount > _lastLeverageCount)
+                message = !s.swapTurn && MineJustLevered(s, p)
+                    ? "<color=#FF6B6B><b>레버리지 ×2</b></color>를 걸었습니다. 누적 -30%가 되면 강제 청산됩니다."
+                    : "<color=#FF6B6B><b>누군가 레버리지를 걸었다!</b></color> 이번 턴 누군가의 수익과 손실이 2배가 됩니다.";
+            _lastLeverageCount = s.leverageCount; _lastLiquidationCount = s.liquidationCount;
+            if (message == null) return;
+            _leverageAlert = message; _leverageAlertDays = 1;
+            ShowBannerAlways(message); UiSound.Play(UiSound.Kind.Turn);
+        }
+        private int _mineLeverageAnnouncedTurn;
+        /// <summary>방금 늘어난 레버리지가 내 것인지: 보낸 명령이 아직 처리 중이거나, 내 포트폴리오에 이번 턴 레버리지가 처음 보이면 내 것.</summary>
+        private bool MineJustLevered(PublicState s, PortfolioState p)
+        {
+            if (_mineLeverageAnnouncedTurn == s.turn) return false;
+            bool mine = Store.HasPending(LeverageRules.Use) || p != null && p.leverageTurn == s.turn && !string.IsNullOrEmpty(p.leverageCompany);
+            if (mine) _mineLeverageAnnouncedTurn = s.turn;
+            return mine;
+        }
+
         private void DetectNotifications()
         {
             var s = Store.Public;
@@ -642,8 +677,11 @@ namespace BlackWhale.UI.View
                         if (s.publicSelectionPlayerId == _c.LocalPlayerId) ShowPage(1);
                     }
                 }
-                if (contextChanged && day.HasValue && !s.swapTurn) // 교환 턴에는 일차 알림 대신 교환 턴 안내 띠를 계속 보여 준다
+                if (contextChanged && day.HasValue && !s.swapTurn && _leverageAlertDays > 0 && s.phase == Protocol.Investment)
+                { _leverageAlertDays--; ShowBannerAlways(_leverageAlert); } // 레버리지 알림이 다음 일차 알림에 바로 지워지지 않게 한 번 더 보여 준다
+                else if (contextChanged && day.HasValue && !s.swapTurn) // 교환 턴에는 일차 알림 대신 교환 턴 안내 띠를 계속 보여 준다
                     ShowBanner("<b>" + s.turn + "턴 · 현재 " + day.Value + "일차</b> 주가 공개");
+                DetectLeverage(s);
                 _lastDay = day;
             }
 

@@ -38,6 +38,17 @@ internal static class Program
                 foreach (string line in DrawValidation.Simulate(games)) Console.WriteLine(line);
                 return 0;
             }
+            if (args.Contains("--leverage-only"))
+            {
+                foreach (string check in LeverageValidation.Run()) Console.WriteLine("PASS " + check);
+                return 0;
+            }
+            if (args.Contains("--leverage-sim"))
+            {
+                int games = args.Length > 1 && int.TryParse(args[Array.IndexOf(args, "--leverage-sim") + 1], out var n) ? n : 30;
+                foreach (string line in LeverageValidation.Simulate(games)) Console.WriteLine(line);
+                return 0;
+            }
             if (args.Contains("--draw-only"))
             {
                 foreach (string check in DrawValidation.Run()) Console.WriteLine("PASS " + check);
@@ -56,7 +67,7 @@ internal static class Program
             string[] realBC = await RealInformationValidation.Run(suite, codec);
             string[] nextA = await NextAValidation.Run(codec);
             string[] stock = StockPatternValidation.Run();
-            stock = stock.Concat(StockSystemValidation.Run()).Concat(SwapValidation.Run()).Concat(DrawValidation.Run()).ToArray();
+            stock = stock.Concat(StockSystemValidation.Run()).Concat(SwapValidation.Run()).Concat(DrawValidation.Run()).Concat(LeverageValidation.Run()).ToArray();
             foreach (string check in core.Concat(network).Concat(realBC)) Console.WriteLine("PASS " + check);
             foreach (string check in nextA) Console.WriteLine("PASS " + check);
             foreach (string check in stock) Console.WriteLine("PASS " + check);

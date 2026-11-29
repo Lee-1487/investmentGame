@@ -127,6 +127,8 @@ namespace BlackWhale.Shared
         public int swapBonusPercent;
         /// <summary>[실험] 그리기 턴 상태. 그리기 턴이 아니면 active = false.</summary>
         public DrawTurnState draw;
+        /// <summary>[실험] 풀베팅: 이번 턴에 레버리지를 건 사람 수, 강제 청산된 사람 수(누구인지는 숨김).</summary>
+        public int leverageCount, liquidationCount;
     }
     [Serializable] public sealed class VisibleBundle
     {

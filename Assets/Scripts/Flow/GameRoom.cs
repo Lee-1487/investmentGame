@@ -550,8 +550,12 @@ namespace BlackWhale.Flow
             {
                 int day = Math.Min(30, (int)Math.Floor((now - phaseEnd + 30 * lobbySettings.daySeconds) / lobbySettings.daySeconds));
                 if (Stock.ProcessedDay < day) {
+                    int liquidated = (market as ILeverageMarket)?.LiquidatedThisTurn ?? 0;
                     while (Stock.ProcessedDay < day) Stock.SimulateDay();
+                    // [실험] 풀베팅: 강제 청산이 나면 보유 현황과 "누군가 청산" 알림을 모두에게 바로 보낸다.
+                    // (내 화면이 "내가 청산됐다"를 알 수 있게 개인 화면을 먼저 보낸다)
                     SendAllViews();
+                    if (((market as ILeverageMarket)?.LiquidatedThisTurn ?? 0) != liquidated) PublishState();
                 }
             }
         }
@@ -738,6 +742,8 @@ namespace BlackWhale.Flow
                 swapAccountIds = SwapActive ? initialOrder.Select(Account).ToArray() : new string[0],
                 swapTurns = StockMode ? (int[])SwapRules.Turns.Clone() : new int[0], swapBonusPercent = SwapRules.BonusPercent,
                 draw = DrawState(),
+                leverageCount = StockMode && market is ILeverageMarket lever ? lever.LeveragedThisTurn : 0,
+                liquidationCount = StockMode && market is ILeverageMarket levered ? levered.LiquidatedThisTurn : 0,
                 shareMarket = StockMode && turn > 0 ? Stock.GetShareMarket() : new CompanyShareState[0],
                 windowInformation = WindowMode, publicSelectionActive = PublicPicking, publicSelectionIndex = publicPickIndex,
                 publicSelectionPlayerId = PublicPicking ? order[publicPickIndex] : "",

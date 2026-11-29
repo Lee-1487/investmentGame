@@ -118,6 +118,9 @@ namespace BlackWhale.UI.Dev
             if (s.stockSystem && s.phase == Protocol.Investment)
             {
                 if (controller.Store.HasPending(StockRules.Position)) return;
+                // [실험] 풀베팅: 크게 오를 것 같은 보유 기업이 보이면 레버리지를 건다(게임당 한 번).
+                if (!s.swapTurn && !controller.Store.HasPending(LeverageRules.Use) && strategy.LeverageTarget(view, s) is string lever)
+                { controller.UseLeverage(lever); since = now; return; }
                 foreach (var id in strategy.RankStockCompanies(view, s))
                 {
                     var holding = view.portfolio.holdings.First(h => h.companyId == id);

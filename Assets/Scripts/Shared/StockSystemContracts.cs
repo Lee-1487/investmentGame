@@ -13,7 +13,7 @@ namespace BlackWhale.Shared
         public const string AugmentPhase = "AUGMENT_SELECTION";
         public const string Position = "SET_STOCK_POSITION";
         public const string Trade = "DRAFT_SHARES", Pass = "PASS_DRAFT", Choose = "CHOOSE_AUGMENT", Priority = "USE_DRAFT_PRIORITY";
-        public static readonly string[] Augments = { "ANALYST", "BIO_RESEARCH", "SPACE_PIONEER", "CASH_INTEREST", "DIVERSIFY", "LONG_TERM", "HIDDEN_LOSS_CONTROL", "CONCENTRATION" };
+        public static readonly string[] Augments = { "ANALYST", "BIO_RESEARCH", "SPACE_PIONEER", "CASH_INTEREST", "DIVERSIFY", "LONG_TERM", "HIDDEN_LOSS_CONTROL", "CONCENTRATION", LeverageRules.Id };
         public static int ShareLimit(string[] augments, string company)
         {
             if (company == "BANK") return Slots;
@@ -22,7 +22,7 @@ namespace BlackWhale.Shared
         }
         public static string Name(string id)
         {
-            string[] names = { "내부 분석가", "바이오 연구원", "우주 개척자", "복리의 마법", "위험 분산", "장기 투자의 힘", "HIDDEN 손실 제어", "집중 투자자" };
+            string[] names = { "내부 분석가", "바이오 연구원", "우주 개척자", "복리의 마법", "위험 분산", "장기 투자의 힘", "HIDDEN 손실 제어", "집중 투자자", "풀베팅 (위험)" };
             int i = Array.IndexOf(Augments, id); return i < 0 ? id ?? "" : names[i];
         }
         public static string Description(string id)
@@ -41,6 +41,7 @@ namespace BlackWhale.Shared
                 case "LONG_TERM": return "한 턴 안에서 같은 기업을 누적 10일 이상 보유하면 해당 기업의 양수 수익을 총 3배로 받습니다.";
                 case "HIDDEN_LOSS_CONTROL": return "BANK를 제외한 기업의 hidden 구간(26~30일)에서 보유한 날의 손실은 20%, 수익은 50%만 적용합니다. 22~25일 전조에는 적용하지 않습니다.";
                 case "CONCENTRATION": return "모든 기업의 개인 보유 한도를 12주로 높입니다. BIO·SPACE 15주 증강이 있으면 더 높은 한도를 적용합니다.";
+                case LeverageRules.Id: return "게임 전체에서 딱 한 번, 실시간 매매 중에 BANK가 아닌 기업 하나에 레버리지를 겁니다. 그 턴이 끝날 때까지 그 기업의 수익과 손실이 모두 2배가 되고, 누적 -30%가 되면 그날 강제 청산됩니다. 다른 사람에게는 '누군가 레버리지를 걸었다'고만 알려집니다.";
                 default: return "";
             }
         }
@@ -67,6 +68,10 @@ namespace BlackWhale.Shared
         public bool augmentChosen, priorityUsed;
         public string concentrationCompany;
         public StockInsight[] insights;
+        /// <summary>[실험] 풀베팅: 레버리지를 쓴 턴(0 = 아직 안 씀), 건 기업, 건 다음 날부터의 누적 수익률(2배 적용), 강제 청산 여부.</summary>
+        public int leverageTurn, leverageStartDay, leverageReturnBps;
+        public string leverageCompany;
+        public bool leverageLiquidated;
         public int CashSlots => capacity - usedSlots;
         public int AvailableToBuy(CompanyShareState market)
         {

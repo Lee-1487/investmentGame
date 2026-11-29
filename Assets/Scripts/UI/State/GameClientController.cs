@@ -172,6 +172,13 @@ namespace BlackWhale.UI.State
             Send(StockRules.Position, new CommandPayload { shareOrders = new[] { new ShareOrder { companyId = company, targetShares = target } } });
             return CommandStatus.Sent;
         }
+        /// <summary>[실험] 풀베팅: 이 기업에 레버리지 ×2를 건다(게임당 한 번).</summary>
+        public CommandStatus UseLeverage(string company)
+        {
+            if (!HasCurrentPlayerView || !LeverageRules.CanUse(Store.Public, Store.View?.portfolio, company)) return Block(ErrorCodes.WrongPhase);
+            if (Store.HasPending(LeverageRules.Use)) return CommandStatus.AlreadyPending;
+            Send(LeverageRules.Use, new CommandPayload { companyId = company }); return CommandStatus.Sent;
+        }
         public CommandStatus PassStockDraft()
         {
             if (!CanDraftShares()) return Block(ErrorCodes.WrongPhase);
