@@ -1,7 +1,8 @@
 // [실험] 그래프 그리기 턴 화면.
 // - DrawTurnPanel: 그리기 단계. 마우스로 끌어서 30일 그래프를 그리고 '이 그림으로 제출'.
-// - DrawFx.Gallery: 정보 탐색이 시작되면 그림 4장(A~D, 누가 그렸는지 모름, 1~25일만)을 크게 보여 준다. 띠의 '그림 보기'로 다시 열 수 있다.
-// - DrawFx.Reveal: 시장 공개 때 정답 발표(어느 기업 = 누구의 그림) + 그림과 실제 주가 겹쳐 보기.
+// - DrawVotePanel: 그림 투표 단계. 4장(A~D, 누가 그렸는지 모름, 1~25일만)에 실시간 표 수와 투표 버튼. 내 그림은 못 찍음.
+// - DrawFx.Winner: 정보 탐색 시작에 투표 결과(동점이면 룰렛). 위쪽 '당선 그림 다시 보기'로 다시 열 수 있다.
+// - DrawFx.Reveal: 시장 공개 때 작가 공개(어느 기업 = 누구의 그림) + 투표 내역 + 그림과 실제 주가 겹쳐 보기.
 // 값과 판정은 모두 서버(DrawRules·IDrawMarket). 여기서는 보여 주기와 입력만 한다.
 using System;
 using System.Collections.Generic;
@@ -123,8 +124,8 @@ namespace BlackWhale.UI.View
             var s = _c.Store.Public;
             var title = UiKit.Label(root, "<b>그래프 그리기</b>  <size=15>" + s.turn + "턴 이벤트</size>", 24, Palette.Text, TextAnchor.UpperLeft);
             UiKit.Stretch(title.rectTransform, 8, 2, 8, 0); title.rectTransform.anchorMin = new Vector2(0, 1); title.rectTransform.offsetMin = new Vector2(8, -34);
-            var rule = UiKit.Label(root, "이번 턴 주가를 직접 그려 보세요. 4장 중 <b>1장</b>이 몰래 뽑혀 6개 기업 중 <b>1곳</b>의 실제 주가가 됩니다.\n"
-                + "그림은 이름 없이 모두에게 공개되지만 <b>1~" + DrawRules.VisibleDays + "일만</b> 보입니다. <color=#E8892B><b>26~30일 결말은 그린 사람만</b></color> 압니다.",
+            var rule = UiKit.Label(root, "이번 턴 주가를 직접 그려 보세요. 다 그리면 4장이 이름 없이 공개되고 <b>투표 1등</b> 그림이 몰래 한 기업의 실제 주가가 됩니다.\n"
+                + "다른 사람에게는 <b>1~" + DrawRules.VisibleDays + "일만</b> 보입니다. <color=#E8892B><b>26~30일 결말은 나만</b></color> 압니다 · 예쁘게 그려 표를 모으고 결말에 함정을 숨겨 보세요.",
                 14, Palette.SubText, TextAnchor.UpperLeft);
             UiKit.Stretch(rule.rectTransform); rule.rectTransform.anchorMin = new Vector2(0, 1); rule.rectTransform.offsetMin = new Vector2(8, -78); rule.rectTransform.offsetMax = new Vector2(-8, -36);
 
@@ -208,6 +209,94 @@ namespace BlackWhale.UI.View
         }
     }
 
+    /// <summary>동점 룰렛: 후보 이름을 빠르게 돌리다가 점점 느려지며 당선 그림에서 멈춘다.</summary>
+    public sealed class DrawRoulette : MonoBehaviour
+    {
+        private Text _text; private string[] _labels; private string _winner; private float _seconds, _t, _next; private int _i; private Action _done;
+        public static void Run(Text text, string[] labels, string winner, float seconds, Action done)
+        {
+            var r = text.gameObject.AddComponent<DrawRoulette>();
+            r._text = text; r._labels = labels; r._winner = winner; r._seconds = seconds; r._done = done;
+        }
+        private void Update()
+        {
+            _t += Time.unscaledDeltaTime;
+            if (_t >= _seconds) { _text.text = "그림 " + _winner; _done?.Invoke(); Destroy(this); return; }
+            if (_t < _next) return;
+            _next = _t + 0.05f + 0.25f * (_t / _seconds) * (_t / _seconds); // 점점 느리게
+            _i = (_i + 1) % _labels.Length;
+            _text.text = "동점! 룰렛 · <b>그림 " + _labels[_i] + "</b>";
+            UiSound.Play(UiSound.Kind.Click);
+        }
+    }
+
+    /// <summary>그림 투표 단계 화면(StockSystemPage 안). 4장을 2×2로, 카드마다 실시간 표 수와 투표 버튼.</summary>
+    public sealed class DrawVotePanel
+    {
+        private readonly GameClientController _c;
+        private readonly List<(string label, Text count, Button button, bool own)> _cards = new List<(string, Text, Button, bool)>();
+        private Text _status;
+        public string Key { get; private set; }
+        public DrawVotePanel(GameClientController controller) { _c = controller; }
+
+        public void Build(RectTransform root, string key)
+        {
+            Key = key; _cards.Clear();
+            var s = _c.Store.Public; var mine = _c.Store.View?.drawing;
+            var title = UiKit.Label(root, "<b>그림 투표</b>  <size=15>진짜 주가가 될 그림 1장에 투표 · 내 그림은 못 찍음</size>", 24, Palette.Text, TextAnchor.UpperLeft);
+            UiKit.Stretch(title.rectTransform); title.rectTransform.anchorMin = new Vector2(0, 1); title.rectTransform.offsetMin = new Vector2(8, -34); title.rectTransform.offsetMax = new Vector2(-8, -2);
+            var rule = UiKit.Label(root, "1등 그림이 당선 · 몰표일수록 크게 요동(1표 ×1 · 2표 ×1.5 · 3표 ×2) · 동점이면 룰렛 · <color=#5CD17A>당선 그림을 찍으면 정보 코인 +" + DrawRules.VoteBonusCoins + "</color>"
+                + "\n누가 그렸는지는 비밀, 1~25일만 보입니다. <color=#E8892B>26~30일 결말은 작가만</color> 압니다. 예쁜 그림일수록 함정일 수도?", 13, Palette.SubText, TextAnchor.UpperLeft);
+            UiKit.Stretch(rule.rectTransform); rule.rectTransform.anchorMin = new Vector2(0, 1); rule.rectTransform.offsetMin = new Vector2(8, -74); rule.rectTransform.offsetMax = new Vector2(-8, -36);
+            var grid = UiKit.Rect(root, "VoteGrid"); UiKit.Stretch(grid, 0, 78, 0, 30);
+            var cards = s.draw?.cards ?? new DrawingCard[0];
+            for (int i = 0; i < cards.Length; i++)
+            {
+                var card = cards[i]; bool own = DrawFx.IsMineCard(card, mine);
+                var cell = UiKit.Rect(grid, "VoteCard_" + card.label);
+                UiKit.Anchor(cell, i % 2 / 2f, i < 2 ? .5f : 0, (i % 2 + 1) / 2f, i < 2 ? 1 : .5f, 4, 4);
+                var chartBox = UiKit.Rect(cell, "Chart"); UiKit.Stretch(chartBox, 0, 0, 150, 0);
+                DrawFx.MiniCard(chartBox, "그림 " + card.label + (own ? "  <size=12>· 내 그림</size>" : ""), own ? mine : card.points, own ? new Color32(0xE8, 0x89, 0x2B, 0xFF) : Palette.Accent, own);
+                var side = UiKit.Panel(cell, "VoteSide", Palette.Card, rounded: true);
+                UiKit.Stretch(side.rectTransform); side.rectTransform.anchorMin = new Vector2(1, 0); side.rectTransform.offsetMin = new Vector2(-144, 0); side.rectTransform.offsetMax = Vector2.zero;
+                UiKit.AddFrame(side, Palette.CardBorder);
+                var count = UiKit.Label(side.transform, "0", 40, Palette.Text, TextAnchor.MiddleCenter, FontStyle.Bold);
+                UiKit.Stretch(count.rectTransform, 0, 8, 0, 52);
+                string label = card.label;
+                var button = UiKit.Button(side.transform, own ? "내 그림" : "투표", 15, Palette.Accent, Palette.OnAccent, () => _c.VoteDrawing(label));
+                button.name = "VoteDrawing_" + label;
+                UiKit.Place((RectTransform)button.transform, new Vector2(.5f, 0), new Vector2(.5f, 0), new Vector2(0, 8), new Vector2(120, 36));
+                _cards.Add((label, count, button, own));
+                UiAnim.FlipIn(cell, "draw-vote:" + s.turn + ":" + label, 0.05f + i * 0.1f, 0.3f);
+            }
+            _status = UiKit.Label(root, "", 13, Palette.SubText, TextAnchor.MiddleRight);
+            UiKit.Stretch(_status.rectTransform); _status.rectTransform.anchorMax = new Vector2(1, 0); _status.rectTransform.offsetMin = new Vector2(8, 2); _status.rectTransform.offsetMax = new Vector2(-8, 28);
+            Refresh();
+        }
+
+        public void Refresh()
+        {
+            var s = _c.Store.Public;
+            if (s?.draw == null || _status == null) return;
+            string myVote = _c.Store.View?.drawVote;
+            for (int i = 0; i < _cards.Count; i++)
+            {
+                var (label, count, button, own) = _cards[i];
+                int n = s.draw.voteCounts != null && i < s.draw.voteCounts.Length ? s.draw.voteCounts[i] : 0;
+                string text = n + "<size=16>표</size>";
+                if (count.text != text) { if (count.text != "0" || n > 0) UiAnim.Pulse(count.rectTransform, 0f, 1.25f); count.text = text; }
+                bool mineVote = myVote == label;
+                bool can = !own && !mineVote && !s.paused && !_c.Store.HasPending(DrawRules.Vote);
+                UiKit.SetButton(button, own ? "내 그림" : mineVote ? "내 표 ✔" : myVote == null ? "투표" : "여기로 바꾸기", can,
+                    mineVote ? Palette.Maroon : can ? Palette.Accent : Palette.Disabled, mineVote ? Palette.MaroonText : can ? Palette.OnAccent : Palette.DisabledText);
+            }
+            var voted = s.draw.votedIds ?? new string[0];
+            string who = string.Join("  ", (s.players ?? new Player[0]).Select(p => (voted.Contains(p.playerId) ? "<color=#5CD17A>✔</color>" : "<color=#7A6748>…</color>") + p.playerId));
+            string text2 = (myVote == null ? "아직 투표 안 함 · 마감 전에는 바꿀 수 있음" : "그림 " + myVote + "에 투표함 · 마감 전에는 바꿀 수 있음") + "   " + who;
+            if (_status.text != text2) _status.text = text2;
+        }
+    }
+
     public static class DrawFx
     {
         private static readonly Color Orange = new Color32(0xE8, 0x89, 0x2B, 0xFF);
@@ -263,10 +352,19 @@ namespace BlackWhale.UI.View
         }
 
         /// <summary>작은 그림 카드 하나. points가 25일까지면 26~30일은 '?'로.</summary>
-        private static RectTransform Card(RectTransform parent, string title, int[] points, Color lineColor, bool highlight, Vector2 pos, Vector2 size, int[] actualBps = null, string company = null)
+        private static RectTransform Card(RectTransform parent, string title, int[] points, Color lineColor, bool highlight, Vector2 pos, Vector2 size, int[] actualBps = null, string company = null, int amplifyPercent = 100)
+        {
+            var holder = UiKit.Rect(parent, "DrawingCardHolder");
+            UiKit.Place(holder, new Vector2(.5f, .5f), new Vector2(.5f, .5f), pos, size);
+            MiniCard(holder, title, points, lineColor, highlight, actualBps, company, amplifyPercent);
+            return holder;
+        }
+
+        /// <summary>parent를 꽉 채우는 그림 카드. points가 25일까지면 26~30일은 '?'로.</summary>
+        public static RectTransform MiniCard(RectTransform parent, string title, int[] points, Color lineColor, bool highlight, int[] actualBps = null, string company = null, int amplifyPercent = 100)
         {
             var panel = UiKit.Panel(parent, "DrawingCard", highlight ? Palette.Maroon : Palette.Card, rounded: true);
-            UiKit.Place(panel.rectTransform, new Vector2(.5f, .5f), new Vector2(.5f, .5f), pos, size);
+            UiKit.Stretch(panel.rectTransform);
             UiKit.AddFrame(panel, highlight ? Palette.MaroonBorder : Palette.CardBorder);
             var head = UiKit.Label(panel.transform, title, 18, highlight ? Palette.MaroonText : Palette.Text, TextAnchor.UpperLeft);
             UiKit.Stretch(head.rectTransform, 10, 6, 10, 0);
@@ -275,7 +373,7 @@ namespace BlackWhale.UI.View
             Grid(chart, false);
             if (actualBps != null && company != null)
             {
-                float range = DrawRules.RangeBps(company);
+                float range = DrawRules.RangeBps(company) * Mathf.Max(100, amplifyPercent) / 100f;
                 chart.AddSeries(Enumerable.Range(0, Math.Min(actualBps.Length, DrawRules.Days + 1)).Select(d => new Vector2(d, actualBps[d] * DrawRules.Scale / range)).ToList(), new Color(1, 1, 1, 0.85f), 2f);
             }
             if (points != null && points.Length > 1)
@@ -292,25 +390,44 @@ namespace BlackWhale.UI.View
 
         private static bool IsMine(DrawingCard card, int[] mine) => mine != null && card?.points != null && DrawRules.VisiblePart(mine).SequenceEqual(card.points);
 
-        /// <summary>그림 4장 공개. 내 그림은 강조하고 30일 전체를 보여 준다.</summary>
-        public static void Gallery(RectTransform screen, DrawTurnState draw, int[] mine, float autoClose = 0)
+        public static bool IsMineCard(DrawingCard card, int[] mine) => IsMine(card, mine);
+
+        /// <summary>
+        /// 투표 결과 발표(정보 탐색 시작). 동점이었으면 룰렛이 돌다가 당선 그림에서 멈춘다(roulette = true일 때만).
+        /// 당선 그림을 크게, 나머지는 작게. 어느 기업인지는 비밀.
+        /// </summary>
+        public static void Winner(RectTransform screen, DrawTurnState draw, int[] mine, string myVote, bool roulette)
         {
-            if (screen == null || draw?.cards == null || draw.cards.Length == 0) return;
-            var root = Overlay(screen, "DrawGallery", autoClose);
-            Line(root, "<color=#E8892B><b>그래프 그리기 턴</b></color>", 46, 255, 60);
-            Line(root, "6개 기업 중 <b>1곳</b>이 아래 그림 중 <b>1장</b>대로 움직입니다 · 누가 그렸는지는 비밀", 22, 205, 34);
-            Line(root, "<color=#B39C74>공개 날짜와 정보 구매로 어느 기업이 어떤 그림을 따라가는지 찾아보세요 · 26~30일 결말(?)은 그린 사람만 압니다</color>", 15, 172, 26);
-            var cards = draw.cards;
-            for (int i = 0; i < cards.Length; i++)
+            if (screen == null || draw?.cards == null || draw.cards.Length == 0 || string.IsNullOrEmpty(draw.winnerLabel)) return;
+            var root = Overlay(screen, "DrawWinner", 0);
+            var winner = draw.cards.FirstOrDefault(c => c.label == draw.winnerLabel);
+            int[] counts = draw.voteCounts ?? new int[0];
+            int top = counts.Length == 0 ? 0 : counts.Max();
+            var tied = draw.cards.Where((c, i) => i < counts.Length && counts[i] == top).Select(c => c.label).ToArray();
+            bool own = IsMine(winner, mine);
+            string swing = draw.amplifyPercent > 100 ? " → 흔들림 <color=#E8892B><b>×" + (draw.amplifyPercent / 100f).ToString("0.#") + "</b></color>" : "";
+            var title = Line(root, "<color=#E8892B><b>투표 결과</b></color>", 44, 260, 56);
+            var result = Line(root, "", 34, 205, 50);
+            string final = "<b>그림 " + draw.winnerLabel + "</b> 당선!  " + draw.winnerVotes + "표" + swing + (own ? "  <color=#E8892B>(내 그림!)</color>" : "");
+            if (roulette && tied.Length > 1 && Application.isPlaying)
+                DrawRoulette.Run(result, tied, draw.winnerLabel, 1.6f, () => result.text = final);
+            else result.text = final;
+            string hit = myVote == null ? "투표하지 않았습니다" : myVote == draw.winnerLabel
+                ? "<color=#5CD17A>적중! 정보 코인 +" + draw.voteBonusCoins + "개</color>" : "내 표(그림 " + myVote + ")는 떨어졌습니다";
+            Line(root, hit, 20, 165, 30);
+            Line(root, "6개 기업 중 <b>1곳</b>(BANK 제외)이 이 그림대로 움직입니다 · 어디인지는 <b>아무도 모릅니다</b>", 20, 130, 30);
+            Line(root, "<color=#B39C74>처음 며칠은 다른 기업들도 비슷하게 움직입니다 · 이번 턴은 공개 힌트 없음, 산 정보만 보입니다 · 26~30일 결말(?)은 작가만 압니다</color>", 14, 100, 24);
+            var big = Card(root, "당선 그림 " + draw.winnerLabel + (own ? "  <size=13>· 내 그림 (결말까지 보임)</size>" : ""), own ? mine : winner?.points,
+                own ? Orange : Palette.Accent, own, new Vector2(-150, -70), new Vector2(620, 260));
+            UiAnim.Rise(big, roulette ? 1.7f : 0.1f);
+            for (int i = 0, k = 0; i < draw.cards.Length; i++)
             {
-                bool own = IsMine(cards[i], mine);
-                var pos = new Vector2(-275 + (i % 2) * 550, 40 - (i / 2) * 190);
-                if (cards.Length <= 2) pos.y = -40;
-                var card = Card(root, "그림 " + cards[i].label + (own ? "  <size=13>· 내 그림 (결말까지 보임)</size>" : ""), own ? mine : cards[i].points,
-                    own ? Orange : Palette.Accent, own, pos, new Vector2(530, 175));
-                UiAnim.FlipIn(card, "draw-gallery:" + i + ":" + string.Join(",", cards[i].points), 0.05f + i * 0.1f, 0.3f);
+                if (draw.cards[i].label == draw.winnerLabel) continue;
+                var small = Card(root, "그림 " + draw.cards[i].label + "  <size=12>" + (i < counts.Length ? counts[i] : 0) + "표</size>", draw.cards[i].points,
+                    new Color(1, 1, 1, 0.5f), false, new Vector2(330, 15 - k * 92), new Vector2(300, 86));
+                k++;
             }
-            Line(root, "<color=#9A9A9A>화면을 누르면 닫힘 · 위쪽 띠의 '그림 보기'로 다시 열 수 있습니다</color>", 15, -250, 26);
+            Line(root, "<color=#9A9A9A>화면을 누르면 닫힘 · 위쪽 가운데 '당선 그림 다시 보기'로 다시 열 수 있습니다</color>", 15, -250, 26);
             UiSound.Play(UiSound.Kind.Turn);
         }
 
@@ -322,13 +439,18 @@ namespace BlackWhale.UI.View
             var company = CompanyCatalog.Get(draw.companyId);
             string companyName = company != null ? company.Label : draw.companyId;
             string author = draw.authorId == me ? "<color=#E8892B>나(" + me + ")</color>" : nameOf?.Invoke(draw.authorId) ?? draw.authorId;
-            Line(root, "<color=#E8892B><b>정답 공개</b></color>", 46, 230, 60);
+            Line(root, "<color=#E8892B><b>정답 공개</b></color>", 46, 240, 60);
             var main = Line(root, "<b>" + companyName + "</b>의 이번 턴 주가는 <b>그림 " + draw.authorLabel + "</b>였습니다", 28, 170, 44);
-            var who = Line(root, "그린 사람: <b>" + author + "</b>", 26, 125, 40);
+            var who = Line(root, "그린 사람: <b>" + author + "</b>", 26, 128, 40);
+            string votes = draw.votes == null || draw.votes.Length == 0 ? "투표 없음 (추첨)" : string.Join("   ", draw.votes.Select(v =>
+                (v.playerId == me ? "나" : v.playerId) + " → " + (v.label == draw.authorLabel ? "<color=#5CD17A>" + v.label + "</color>" : v.label)));
+            var voteLine = Line(root, "<color=#B39C74>투표:</color> " + votes, 18, 92, 28);
             var actual = market?.FirstOrDefault(c => c.companyId == draw.companyId)?.dailyChangesBps;
-            var card = Card(root, "주황 = 그림 · 흰색 = 실제 " + draw.companyId + " 주가", draw.authorDrawing, Orange, false, new Vector2(0, -60), new Vector2(760, 280), actual, draw.companyId);
+            var card = Card(root, "주황 = 그림 · 흰색 = 실제 " + draw.companyId + " 주가" + (draw.amplifyPercent > 100 ? " (몰표 ×" + (draw.amplifyPercent / 100f).ToString("0.#") + ")" : ""),
+                draw.authorDrawing, Orange, false, new Vector2(0, -80), new Vector2(760, 260), actual, draw.companyId, draw.amplifyPercent);
             UiAnim.Rise(main.rectTransform.parent as RectTransform, 0.2f);
             UiAnim.Rise(who.rectTransform.parent as RectTransform, 0.9f);
+            UiAnim.Rise(voteLine.rectTransform.parent as RectTransform, 1.1f);
             UiAnim.Rise(card, 1.3f);
             Line(root, "<color=#9A9A9A>화면을 누르면 닫힘</color>", 15, -230, 26);
             UiSound.Play(UiSound.Kind.Turn);

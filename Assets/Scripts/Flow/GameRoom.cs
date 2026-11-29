@@ -302,7 +302,7 @@ namespace BlackWhale.Flow
             if (command.type.StartsWith("DEV_", StringComparison.Ordinal)) return ExecuteDeveloperCommand(member.Id, command, now);
             if (StockMode && (command.type == "SUBMIT_INVESTMENT" || command.type == "SAVE_TRADE_PLAN" && phase != Protocol.Info))
                 return CommandResult.Fail(command, "WRONG_PHASE");
-            if (StockMode && command.type == DrawRules.Submit) return ExecuteDrawCommand(member.Id, command, now);
+            if (StockMode && IsDrawCommand(command.type)) return ExecuteDrawCommand(member.Id, command, now);
             if (StockMode && IsStockCommand(command.type)) return ExecuteStockCommand(member.Id, command, now);
             if (StockMode && (command.type == "SELECT_COMPANY" || command.type == "SUBMIT_BID" || command.type == "SELECT_ABILITY"))
                 return CommandResult.Fail(command, "USE_STOCK_DRAFT");
@@ -493,7 +493,7 @@ namespace BlackWhale.Flow
             if (StockMode && SwapRules.IsSwapTurn(turn) && market is ISwapMarket swapMarket) swapMarket.ConfigureSwap(initialOrder);
             BeginDrawTurn();
             information.GrantTurnCoins(Context(), ids);
-            if (StockMode) WindowInfo.PrepareRandomInformation(Context());
+            if (StockMode) PrepareTurnInformation(); // [실험] 그리기 턴은 공개 힌트 없음
             progression?.BeginTurn(Context());
             if (StockMode && (turn == 1 || turn == 4))
             { Stock.BeginAugmentSelection(); Enter(StockRules.AugmentPhase, now, settings.AbilitySelectionSeconds ?? 20); }
@@ -655,6 +655,7 @@ namespace BlackWhale.Flow
             if (StockMode && phase == StockRules.AugmentPhase)
             { Stock.CompleteAugmentSelection(); EnterInfoOrDraw(now); SendAllViews(); return; }
             if (StockMode && phase == DrawRules.Phase) { CompleteDrawPhase(now); return; }
+            if (StockMode && phase == DrawRules.VotePhase) { CompleteVotePhase(now); return; }
             switch (phase)
             {
                 case Protocol.AbilitySelection:
@@ -795,7 +796,7 @@ namespace BlackWhale.Flow
                     augmentId = input.payload.augmentId,
                     shareOrders = input.payload.shareOrders?.Select(v => v == null ? null : new ShareOrder { companyId = v.companyId, targetShares = v.targetShares }).ToArray(),
                     seatPreferences = (string[])input.payload.seatPreferences?.Clone(),
-                    drawing = (int[])input.payload.drawing?.Clone() } };
+                    drawing = (int[])input.payload.drawing?.Clone(), drawLabel = input.payload.drawLabel } };
         }
         private static CommandResult Copy(CommandResult input)
         {
@@ -831,6 +832,7 @@ namespace BlackWhale.Flow
                     { writer.Write(v != null); if (v != null) { writer.Write(v.companyId ?? ""); writer.Write(v.targetShares); } }
                     writer.Write(c.payload.seatPreferences?.Length ?? -1);
                     if (c.payload.seatPreferences != null) foreach (var seat in c.payload.seatPreferences) writer.Write(seat ?? "");
+                    writer.Write(c.payload.drawLabel ?? "");
                     writer.Write(c.payload.drawing?.Length ?? -1);
                     if (c.payload.drawing != null) foreach (int point in c.payload.drawing) writer.Write(point);
                     writer.Write(c.payload.investments?.Length ?? -1);

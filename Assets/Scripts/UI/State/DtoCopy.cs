@@ -53,7 +53,7 @@ namespace BlackWhale.UI.State
                 portfolio = Copy(s.portfolio),
                 companies = s.companies?.Select(Copy).ToArray(),
                 ability = Copy(s.ability), auction = Copy(s.auction), inventory = (string[])s.inventory?.Clone(),
-                drawing = (int[])s.drawing?.Clone()
+                drawing = (int[])s.drawing?.Clone(), drawVote = s.drawVote
             };
 
         public static CompanySeat Copy(CompanySeat s)

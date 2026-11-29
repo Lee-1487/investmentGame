@@ -458,8 +458,8 @@ namespace BlackWhale.UI.View
         private Button _drawButton;
         private void BuildDrawButton()
         {
-            _drawButton = UiKit.Button(ScreenRect, "그림 4장 다시 보기", 13, Palette.Maroon, Palette.MaroonText,
-                () => DrawFx.Gallery(FxLayer, Store.Public?.draw, Store.View?.drawing));
+            _drawButton = UiKit.Button(ScreenRect, "당선 그림 다시 보기", 13, Palette.Maroon, Palette.MaroonText,
+                () => DrawFx.Winner(FxLayer, Store.Public?.draw, Store.View?.drawing, Store.View?.drawVote, false));
             _drawButton.name = "DrawGalleryButton";
             UiKit.Place((RectTransform)_drawButton.transform, new Vector2(.5f, 1), new Vector2(.5f, 1), new Vector2(0, -6), new Vector2(190, 26));
             _drawButton.gameObject.SetActive(false);
@@ -618,10 +618,10 @@ namespace BlackWhale.UI.View
                     else if (s.phase != Protocol.Lobby && s.phase != Protocol.Ended && s.phase != Protocol.Result)
                         PhaseTransitionFx.Play(FullFxLayer, (s.stockSystem ? s.turn + "/" + s.totalTurns : s.turn.ToString()) + "턴", PhaseNames.ForState(s));
                     if (s.phase == Protocol.Info || s.phase == Protocol.Reveal) ShowPage(1);
-                    if (s.phase == Protocol.Lobby || s.phase == Protocol.Selection || s.phase == StockRules.AugmentPhase || s.phase == DrawRules.Phase || s.phase == Protocol.Investment || s.phase == Protocol.Result) ShowPage(0);
-                    // [실험] 그리기 턴: 정보 탐색 시작에 그림 4장 공개, 시장 공개 때 정답 발표(내 그림·공개 주가가 도착한 뒤에 띄움)
+                    if (s.phase == Protocol.Lobby || s.phase == Protocol.Selection || s.phase == StockRules.AugmentPhase || s.phase == DrawRules.Phase || s.phase == DrawRules.VotePhase || s.phase == Protocol.Investment || s.phase == Protocol.Result) ShowPage(0);
+                    // [실험] 그리기 턴: 정보 탐색 시작에 투표 결과 발표(동점이면 룰렛), 시장 공개 때 정답 발표(내 그림·공개 주가가 도착한 뒤에 띄움)
                     if (s.draw?.active == true && s.phase == Protocol.Info)
-                        DelayedAction.Run(FxLayer, 0.7f, () => DrawFx.Gallery(FxLayer, Store.Public?.draw, Store.View?.drawing));
+                        DelayedAction.Run(FxLayer, 0.7f, () => DrawFx.Winner(FxLayer, Store.Public?.draw, Store.View?.drawing, Store.View?.drawVote, true));
                     if (s.draw?.revealed == true && s.phase == Protocol.Reveal)
                         DelayedAction.Run(FxLayer, 0.8f, () => DrawFx.Reveal(FxLayer, Store.Public?.draw, Store.Revealed, _c.LocalPlayerId, PlayerName));
                 }
@@ -873,6 +873,7 @@ namespace BlackWhale.UI.View
                 : s.phase == Protocol.Investment ? (Store.OrderLocked ? "다른 참가자 대기" : s.stockSystem ? "실시간 매매 중" : "주문 확정 시 진행")
                 : s.phase == Protocol.Selection ? (s.stockSystem ? "매수 완료 시 진행" : "선택 시 자동 진행")
                 : s.phase == DrawRules.Phase ? "모두 제출 시 진행"
+                : s.phase == DrawRules.VotePhase ? "모두 투표 시 진행"
                 : "완료";
             if (s.developerMode && can) label = s.stockSystem && s.phase == Protocol.Investment ? "확인 · 다음 일차" : "확인 · 다음 단계";
             _doneButton.name = developer ? "DeveloperNext" : s.stockSystem && s.phase == Protocol.Investment ? "LiveTradingStatus" : "Button";

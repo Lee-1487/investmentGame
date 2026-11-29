@@ -190,6 +190,14 @@ namespace BlackWhale.UI.State
             if (Store.HasPending(DrawRules.Submit)) return CommandStatus.AlreadyPending;
             Send(DrawRules.Submit, new CommandPayload { drawing = (int[])points.Clone() }); return CommandStatus.Sent;
         }
+        /// <summary>[실험] 그리기 턴: 진짜가 될 그림에 투표(내 그림 제외, 마감 전에는 바꿀 수 있다).</summary>
+        public CommandStatus VoteDrawing(string label)
+        {
+            if (Store.Public?.phase != DrawRules.VotePhase || Store.Public.paused) return Block(ErrorCodes.WrongPhase);
+            if (string.IsNullOrEmpty(label)) return Block(ErrorCodes.InvalidRequest);
+            if (Store.HasPending(DrawRules.Vote)) return CommandStatus.AlreadyPending;
+            Send(DrawRules.Vote, new CommandPayload { drawLabel = label }); return CommandStatus.Sent;
+        }
         public CommandStatus UseDraftPriority()
         {
             if (Store.Public?.phase != Protocol.Selection || Store.Public.paused || Store.HasPending(StockRules.Priority)) return Block(ErrorCodes.WrongPhase);

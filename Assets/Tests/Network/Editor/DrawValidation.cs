@@ -21,8 +21,8 @@ namespace BlackWhale.Tests
             Action<string, Action> run = (name, test) => { test(); names.Add("DRAW/" + name); };
             Check(DrawRules.Turns.SequenceEqual(new[] { 3 }) && DrawRules.IsDrawTurn(3) && !DrawRules.IsDrawTurn(5), "draw turn is turn three, never the swap turn");
             run("rules-shape-scale-and-bot-drawings", Rules);
-            run("turn-three-draws-picks-one-company-and-reveals-the-author", DrawTurn);
-            run("everyone-submits-then-information-starts-immediately", AllSubmitted);
+            run("turn-three-draws-votes-hides-one-company-and-reveals-the-author", DrawTurn);
+            run("everyone-draws-and-votes-then-the-turn-moves-on-immediately", AllSubmitted);
             run("developer-previous-restores-the-original-market", DeveloperRestore);
             run("four-bots-draw-and-finish-the-game", BotGame);
             DrawRules.UsePreview(true);
@@ -82,7 +82,14 @@ namespace BlackWhale.Tests
                 => Room.ProcessCommand("c" + p, new Command { type = type, turn = Room.Snapshot().turn, requestId = id ?? "d" + (++seq),
                     developerRevision = Room.Snapshot().developerRevision, payload = payload });
             public void Deadline() { var s = Room.Snapshot(); Clock.Seconds = s.phaseEndsAtServerSeconds; Room.Tick(); }
-            public PlayerView LastView(string player) => Room.DrainMessages().Last(d => d.PlayerId == player && d.Message.type == "PLAYER_VIEW").Message.playerView;
+            public PlayerView LastView(string player) => Views()[player];
+            /// <summary>쌓인 메시지를 한 번 비우고 플레이어별 마지막 화면 정보.</summary>
+            public Dictionary<string, PlayerView> Views()
+            {
+                foreach (var d in Room.DrainMessages().Where(d => d.Message.type == "PLAYER_VIEW")) last[d.PlayerId] = d.Message.playerView;
+                return last;
+            }
+            private readonly Dictionary<string, PlayerView> last = new Dictionary<string, PlayerView>();
         }
 
         private static void DrawTurn()
@@ -115,30 +122,54 @@ namespace BlackWhale.Tests
             var before = PatternMarketGenerator.Generate(seed, 3);
             g.Deadline(); // P3·P4는 자동 그림
             state = g.Room.Snapshot();
-            Check(state.phase == Protocol.Info && state.turn == 3, "information starts after the drawing deadline");
+            Check(state.phase == DrawRules.VotePhase && state.turn == 3, "voting starts after the drawing deadline");
             Check(state.draw.cards.Length == 4 && state.draw.cards.Select(c => c.label).SequenceEqual(DrawRules.Labels)
                 && state.draw.cards.All(c => c.points.Length == DrawRules.VisibleDays + 1), "four anonymous cards, days zero to twenty-five only");
-            Check(state.draw.authorId == null && state.draw.companyId == null && !state.draw.revealed, "the answer stays secret during the turn");
             Check(state.draw.cards.Any(c => c.points.SequenceEqual(DrawRules.VisiblePart(Ramp(900)))) && state.draw.cards.Any(c => c.points.SequenceEqual(DrawRules.VisiblePart(Ramp(-700)))), "the hand drawings are on the cards");
+            Check(g.LastView("P1").companies.All(c => (c.visibleWindows?.Length ?? 0) == 0), "still no chart values while voting");
             var p3 = g.LastView("P3");
             Check(DrawRules.IsValid(p3.drawing), "a player who did not draw gets an automatic drawing");
-            var changed = InvestmentRules.CompanyIds.Where(id => !g.Market.GetWindow(3, id, 1, 30).SequenceEqual(before.companies.Single(c => c.companyId == id).dailyChangesBps.Skip(1))).ToArray();
-            Check(changed.Length == 1 && changed[0] != "BANK", "exactly one non-bank company follows a drawing");
-            var company = p3.companies.Single(c => c.companyId == changed[0]);
-            var publicDays = company.visibleWindows.Where(w => w.source == "PUBLIC").ToArray();
-            Check(publicDays.Length > 0 && publicDays.All(w => w.dailyChangesBps[0] == g.Market.GetWindow(3, changed[0], w.startDay, 1)[0]), "public days show the drawn prices");
+            Check(InvestmentRules.CompanyIds.All(id => g.Market.GetWindow(3, id, 1, 30).SequenceEqual(before.companies.Single(c => c.companyId == id).dailyChangesBps.Skip(1))), "no company changes before the vote ends");
+
+            string Label(int[] full) => state.draw.cards.Single(c => c.points.SequenceEqual(DrawRules.VisiblePart(full))).label;
+            string p1Card = Label(Ramp(900)), p2Card = Label(Ramp(-700));
+            Check(g.Send(1, DrawRules.Vote, new CommandPayload { drawLabel = p1Card }).errorCode == "OWN_DRAWING", "cannot vote for my own drawing");
+            Check(g.Send(1, DrawRules.Vote, new CommandPayload { drawLabel = "Z" }).errorCode == "INVALID_DRAWING", "unknown card rejected");
+            Check(g.Send(1, DrawRules.Vote, new CommandPayload { drawLabel = p2Card }).success, "P1 votes for P2's drawing");
+            Check(g.Send(3, DrawRules.Vote, new CommandPayload { drawLabel = p2Card }).success, "P3 votes for P2's drawing");
+            Check(g.Send(4, DrawRules.Vote, new CommandPayload { drawLabel = p1Card }).success && g.Send(4, DrawRules.Vote, new CommandPayload { drawLabel = p2Card }).success, "P4 changes vote before the deadline");
+            state = g.Room.Snapshot();
+            Check(state.phase == DrawRules.VotePhase && state.draw.voteCounts[Array.IndexOf(DrawRules.Labels, p2Card)] == 3 && state.draw.voteCounts.Sum() == 3, "live vote counts, P2 still to vote");
+            Check(state.draw.votes.Length == 0 && state.draw.votedIds.SequenceEqual(new[] { "P1", "P3", "P4" }), "who voted for what stays secret");
+            int coinsBefore = g.LastView("P1").coins, coins2Before = g.LastView("P2").coins;
+            g.Deadline(); // P2는 투표 안 함
+            state = g.Room.Snapshot();
+            Check(state.phase == Protocol.Info && state.draw.winnerLabel == p2Card && state.draw.winnerVotes == 3 && state.draw.amplifyPercent == 200, "landslide winner doubles the swing");
+            Check(state.draw.authorId == null && state.draw.companyId == null && !state.draw.revealed && state.draw.noHints, "the company and author stay secret");
+            var p1View = g.LastView("P1");
+            Check(p1View.coins == coinsBefore + DrawRules.VoteBonusCoins && g.LastView("P2").coins == coins2Before, "winning voters get bonus coins, others do not");
+            Check(p1View.companies.Where(c => c.companyId != "BANK").All(c => (c.visibleWindows?.Length ?? 0) == 0)
+                && (p1View.companies.Single(c => c.companyId == "BANK").visibleWindows?.Length ?? 0) > 0, "no public hint days this turn except the bank");
+            var changed = InvestmentRules.CompanyIds.Where(id => !g.Market.GetWindow(3, id, 11, 20).SequenceEqual(before.companies.Single(c => c.companyId == id).dailyChangesBps.Skip(11).Take(20))).ToArray();
+            Check(changed.Length == 1 && DrawRules.CanHost(changed[0]), "exactly one non-bank company follows the drawing after the blend days");
+            var mixed = InvestmentRules.CompanyIds.Where(id => id != "BANK" && id != changed[0]).ToArray();
+            Check(mixed.All(id => !g.Market.GetWindow(3, id, 1, 3).SequenceEqual(before.companies.Single(c => c.companyId == id).dailyChangesBps.Skip(1).Take(3))), "other companies look like the drawing at first");
+            Check(g.Market.GetWindow(3, "BANK", 1, 30).SequenceEqual(before.companies.Single(c => c.companyId == "BANK").dailyChangesBps.Skip(1)), "the bank never changes");
+            Check(g.Send(1, "BUY_INFORMATION_WINDOW", new CommandPayload { companyId = changed[0], informationDays = 2 }).success, "buying information still works");
+            var bought = g.LastView("P1").companies.Single(c => c.companyId == changed[0]).visibleWindows.Where(w => w.source == "PURCHASED").ToArray();
+            Check(bought.Length == 2 && bought.All(w => w.dailyChangesBps[0] == g.Market.GetWindow(3, changed[0], w.startDay, 1)[0]), "bought days show the drawn prices");
 
             while (g.Room.Snapshot().phase != Protocol.Reveal) g.Deadline();
             state = g.Room.Snapshot();
-            Check(state.draw.revealed && state.draw.companyId == changed[0] && Players.Contains(state.draw.authorId), "market reveal names the company and the author");
+            Check(state.draw.revealed && state.draw.companyId == changed[0] && state.draw.authorId == "P2" && state.draw.authorLabel == p2Card, "market reveal names the company and the author");
+            Check(state.draw.votes.Length == 3 && state.draw.votes.All(v => v.label == p2Card), "market reveal shows who voted for what");
             var drawn = g.Market.GetWindow(3, changed[0], 0, 31);
-            var known = drawn.Select(v => (int?)v).ToArray();
-            Check(DrawRules.Matches(state.draw.authorDrawing, known, changed[0]), "the revealed author's drawing matches the real prices");
-            Check(state.draw.cards.Single(c => c.label == state.draw.authorLabel).points.SequenceEqual(DrawRules.VisiblePart(state.draw.authorDrawing)), "author label points at the right card");
+            Check(DrawRules.Matches(state.draw.authorDrawing, drawn.Select(v => (int?)v).ToArray(), changed[0], 200), "the revealed drawing matches the real prices at double swing");
 
             while (g.Room.Snapshot().turn == 3) g.Deadline();
             state = g.Room.Snapshot();
             Check(state.turn == 4 && !state.draw.active && state.draw.cards.Length == 0, "drawing ends after its turn");
+            Check(g.LastView("P1").companies.Any(c => c.companyId != "BANK" && c.visibleWindows?.Any(w => w.source == "PUBLIC") == true), "public hint days come back on turn four");
             Check(g.Market.GetWindow(3, changed[0], 1, 30).SequenceEqual(drawn.Skip(1)), "turn three keeps its drawn market in history");
             while (g.Room.Snapshot().phase != Protocol.Ended) g.Deadline();
             Check(g.Market.GetScoreboard(6)?.gameComplete == true, "game still finishes at turn six");
@@ -152,8 +183,13 @@ namespace BlackWhale.Tests
             Check(g.Room.Snapshot().phase == DrawRules.Phase, "waits for the last player");
             Check(g.Send(4, DrawRules.Submit, new CommandPayload { drawing = Ramp(-400) }).success, "last drawing");
             var s = g.Room.Snapshot();
-            Check(s.phase == Protocol.Info && s.draw.cards.Length == 4, "information starts immediately once everyone has drawn");
+            Check(s.phase == DrawRules.VotePhase && s.draw.cards.Length == 4, "voting starts immediately once everyone has drawn");
             Check(g.Send(4, DrawRules.Submit, new CommandPayload { drawing = Ramp(-200) }).errorCode == "WRONG_PHASE", "no redraw after the deadline");
+            // 1표씩 나눠 찍으면 동점 → 추첨, 배율 1배
+            var own = Enumerable.Range(1, 4).ToDictionary(i => i, i => s.draw.cards.Single(c => c.points.SequenceEqual(DrawRules.VisiblePart(i == 4 ? Ramp(-400) : Ramp(200 * i)))).label);
+            for (int i = 1; i <= 4; i++) Check(g.Send(i, DrawRules.Vote, new CommandPayload { drawLabel = own[i % 4 + 1] }).success, "split vote");
+            s = g.Room.Snapshot();
+            Check(s.phase == Protocol.Info && s.draw.winnerVotes == 1 && s.draw.amplifyPercent == 100 && own.Values.Contains(s.draw.winnerLabel), "information starts once everyone voted; a tie is drawn by lot at normal swing");
         }
 
         private static void DeveloperRestore()
@@ -162,10 +198,12 @@ namespace BlackWhale.Tests
             var g = new Game(seed, TimerMode.Developer);
             while (g.Room.Snapshot().phase != DrawRules.Phase) Check(g.Send(1, "DEV_NEXT", null).success, "developer next");
             var original = InvestmentRules.CompanyIds.ToDictionary(id => id, id => g.Market.GetWindow(3, id, 1, 30));
-            Check(g.Send(1, "DEV_NEXT", null).success && g.Room.Snapshot().phase == Protocol.Info, "developer next finishes drawing");
-            Check(InvestmentRules.CompanyIds.Count(id => !g.Market.GetWindow(3, id, 1, 30).SequenceEqual(original[id])) == 1, "one company changed");
-            Check(g.Send(1, "DEV_PREVIOUS", null).success && g.Room.Snapshot().phase == DrawRules.Phase, "developer previous goes back to drawing");
-            Check(InvestmentRules.CompanyIds.All(id => g.Market.GetWindow(3, id, 1, 30).SequenceEqual(original[id])) && g.Room.Snapshot().draw.cards.Length == 0, "the original market and empty drawings are restored");
+            Check(g.Send(1, "DEV_NEXT", null).success && g.Room.Snapshot().phase == DrawRules.VotePhase, "developer next finishes drawing");
+            Check(g.Send(1, "DEV_NEXT", null).success && g.Room.Snapshot().phase == Protocol.Info, "developer next finishes voting");
+            Check(InvestmentRules.CompanyIds.Count(id => !g.Market.GetWindow(3, id, 1, 30).SequenceEqual(original[id])) >= 1, "the market changed");
+            Check(g.Send(1, "DEV_PREVIOUS", null).success && g.Room.Snapshot().phase == DrawRules.VotePhase, "developer previous goes back to voting");
+            Check(InvestmentRules.CompanyIds.All(id => g.Market.GetWindow(3, id, 1, 30).SequenceEqual(original[id])) && g.Room.Snapshot().draw.winnerLabel == null, "the original market is restored");
+            Check(g.Send(1, "DEV_PREVIOUS", null).success && g.Room.Snapshot().phase == DrawRules.Phase && g.Room.Snapshot().draw.cards.Length == 0, "and back to drawing");
             Check(g.Send(2, DrawRules.Submit, new CommandPayload { drawing = Ramp(600) }).success, "drawing again after going back");
         }
 
@@ -184,10 +222,11 @@ namespace BlackWhale.Tests
             var r = PlayBots(5150);
             Check(r.Finished, "bots finish all six turns");
             Check(r.AllDrew, "all four bots hand in a drawing before the deadline");
+            Check(r.AllVoted, "all four bots vote before the deadline");
             Check(r.SawCards && r.Trades > 0, "bots see the cards and trade");
         }
 
-        private sealed class BotRun { public bool Finished, AllDrew, SawCards; public int Trades, AuthorReturn, OthersReturn, AllReturn; public string Company; }
+        private sealed class BotRun { public bool Finished, AllDrew, AllVoted, SawCards; public int Trades, AuthorReturn, OthersReturn, AllReturn; public string Company; }
 
         /// <summary>봇 4명 한 판. 3턴(그리기 턴) 그린 사람과 나머지의 수익률을 함께 돌려준다.</summary>
         private static BotRun PlayBots(int seed)
@@ -199,7 +238,7 @@ namespace BlackWhale.Tests
             var clients = Enumerable.Range(1, 4).Select(i => new LoopClient { Room = room, Connection = "b" + i }).ToArray();
             var bots = clients.Select((c, i) => new BlackWhale.UI.Dev.DevBot(c, 0, i + 3)).ToArray();
             for (int i = 0; i < 4; i++) room.Join(clients[i].Connection, "Bot " + (i + 1));
-            bool allDrew = false, sawCards = false; int trades = 0; string author = null, company = null;
+            bool allDrew = false, allVoted = false, sawCards = false; int trades = 0; string author = null, company = null;
             for (int step = 0; step < 20000 && room.Snapshot().phase != Protocol.Ended; step++)
             {
                 clock.Seconds += 0.25; room.Tick();
@@ -211,13 +250,14 @@ namespace BlackWhale.Tests
                 for (int i = 0; i < 4; i++) bots[i].Update((float)clock.Seconds);
                 var s = room.Snapshot();
                 if (s.phase == DrawRules.Phase && s.draw.submittedIds.Length == 4) allDrew = true;
-                if (s.turn == 3 && s.phase == Protocol.Info && s.draw.cards.Length == 4) sawCards = true;
-                if (s.turn == 3 && s.phase == Protocol.Info && !allDrew) allDrew = market.DrawingSubmitters.Length == 4;
+                if (s.turn == 3 && s.phase == Protocol.Info && s.draw.cards.Length == 4 && s.draw.winnerLabel != null) sawCards = true;
+                if (s.turn == 3 && s.phase == DrawRules.VotePhase && !allDrew) allDrew = market.DrawingSubmitters.Length == 4;
+                if (s.turn == 3 && s.phase == Protocol.Info && !allVoted) allVoted = market.Voters.Length == 4;
                 if (s.turn == 3 && s.draw.revealed) { author = s.draw.authorId; company = s.draw.companyId; }
             }
             foreach (var b in bots) b.Dispose();
             var run = new BotRun { Finished = room.Snapshot().phase == Protocol.Ended && market.GetScoreboard(6)?.gameComplete == true,
-                AllDrew = allDrew, SawCards = sawCards, Trades = trades, Company = author == null ? null : company };
+                AllDrew = allDrew, AllVoted = allVoted, SawCards = sawCards, Trades = trades, Company = author == null ? null : company };
             var board = market.GetScoreboard(3);
             if (board != null) run.AllReturn = (int)board.rows.Average(x => x.turnReturnBps);
             if (author != null && board != null)

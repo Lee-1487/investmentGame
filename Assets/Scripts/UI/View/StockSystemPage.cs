@@ -60,6 +60,7 @@ namespace BlackWhale.UI.View
             .Sum(v => v.shares + v.reserved)
             ?? Portfolio?.holdings?.FirstOrDefault(v => v.companyId == id)?.shares ?? 0;
         private DrawTurnPanel drawPanel; // [실험] 그리기 턴
+        private DrawVotePanel votePanel; // [실험] 그림 투표
         public bool TryRefresh()
         {
             if (State?.phase == DrawRules.Phase)
@@ -67,6 +68,11 @@ namespace BlackWhale.UI.View
                 // 같은 그리기 단계에서는 다시 만들지 않는다(그리던 그림이 지워지지 않게). 상태 글자만 갱신.
                 if (!controller.HasCurrentPlayerView || drawPanel == null || drawPanel.Key != BuildKey || builtKey != BuildKey) return false;
                 drawPanel.Refresh(RemainingExact?.Invoke() ?? 0); return true;
+            }
+            if (State?.phase == DrawRules.VotePhase)
+            {
+                if (!controller.HasCurrentPlayerView || votePanel == null || votePanel.Key != BuildKey || builtKey != BuildKey) return false;
+                votePanel.Refresh(); return true;
             }
             if (!controller.HasCurrentPlayerView || Portfolio == null || State.phase == StockRules.AugmentPhase || builtKey != BuildKey || cards.Count == 0) return false;
             RefreshCards(); return true;
@@ -77,6 +83,7 @@ namespace BlackWhale.UI.View
             if (!controller.HasCurrentPlayerView || Portfolio == null) { Label(root, "이번 턴의 주식·증강 정보를 기다리고 있습니다.", 0, 80); return; }
             if (State.phase == StockRules.AugmentPhase) { BuildAugments(); return; }
             if (State.phase == DrawRules.Phase) { drawPanel = new DrawTurnPanel(controller); drawPanel.Build(root, BuildKey); return; }
+            if (State.phase == DrawRules.VotePhase) { votePanel = new DrawVotePanel(controller); votePanel.Build(root, BuildKey); return; }
             foreach (string id in UiRules.CompanyIds) targets[id] = Holding(id);
             if (State.phase == Protocol.Selection) BuildOrderStrip();
             summary = Label(root, "", State.phase == Protocol.Investment ? 2 : 49, 29, 13); summary.name = "StockPurchaseSummary";
