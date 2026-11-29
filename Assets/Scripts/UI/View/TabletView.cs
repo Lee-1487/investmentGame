@@ -181,6 +181,7 @@ namespace BlackWhale.UI.View
             BuildTimer();
             BuildBanner();
             BuildSwapRibbon();
+            BuildDrawButton();
             _urgency = null; // 주변 테두리 효과(마감 10초 전 붉은 가장자리)는 쓰지 않음
             BuildOverlays();
             BuildTurnIndicator();
@@ -453,6 +454,28 @@ namespace BlackWhale.UI.View
             if (_swapText.text != text) { _swapText.text = text; FitUnderline(_swapLine, _swapText); }
         }
 
+        // [실험] 그리기 턴: 정보 탐색·실시간 매매 중 그림 4장을 다시 여는 버튼
+        private Button _drawButton;
+        private void BuildDrawButton()
+        {
+            _drawButton = UiKit.Button(ScreenRect, "그림 4장 다시 보기", 13, Palette.Maroon, Palette.MaroonText,
+                () => DrawFx.Gallery(FxLayer, Store.Public?.draw, Store.View?.drawing));
+            _drawButton.name = "DrawGalleryButton";
+            UiKit.Place((RectTransform)_drawButton.transform, new Vector2(.5f, 1), new Vector2(.5f, 1), new Vector2(0, -6), new Vector2(190, 26));
+            _drawButton.gameObject.SetActive(false);
+        }
+        private void RefreshDrawButton()
+        {
+            var s = Store.Public;
+            bool show = s?.draw?.active == true && s.draw.cards?.Length > 0 && (s.phase == Protocol.Info || s.phase == Protocol.Investment);
+            if (_drawButton != null && _drawButton.gameObject.activeSelf != show) _drawButton.gameObject.SetActive(show);
+        }
+        private string PlayerName(string id)
+        {
+            var p = Store.Public?.players?.FirstOrDefault(x => x.playerId == id);
+            return p == null || string.IsNullOrEmpty(p.displayName) ? id : p.displayName + "(" + id + ")";
+        }
+
         private void BuildOverlays()
         {
             // 암전 + 팝업
@@ -557,6 +580,7 @@ namespace BlackWhale.UI.View
             _infoPage.Refresh();
             RefreshTurnIndicator();
             RefreshSwapRibbon();
+            RefreshDrawButton();
             var ability = LiveScreenModels.AbilityId(Store.View?.ability?.selectedId);
             _abilityTitle.text = s?.stockSystem == true ? (s.swapTurn ? SwapRules.ActingAccount(s, _c.LocalPlayerId) + " 증강" : "내 증강") : "내 고유능력";
             _abilityLabel.text = (AbilityCatalog.Get(ability)?.Name ?? "선택 대기") + "\n<size=11>클릭하여 상태 보기</size>";
@@ -594,7 +618,12 @@ namespace BlackWhale.UI.View
                     else if (s.phase != Protocol.Lobby && s.phase != Protocol.Ended && s.phase != Protocol.Result)
                         PhaseTransitionFx.Play(FullFxLayer, (s.stockSystem ? s.turn + "/" + s.totalTurns : s.turn.ToString()) + "턴", PhaseNames.ForState(s));
                     if (s.phase == Protocol.Info || s.phase == Protocol.Reveal) ShowPage(1);
-                    if (s.phase == Protocol.Lobby || s.phase == Protocol.Selection || s.phase == StockRules.AugmentPhase || s.phase == Protocol.Investment || s.phase == Protocol.Result) ShowPage(0);
+                    if (s.phase == Protocol.Lobby || s.phase == Protocol.Selection || s.phase == StockRules.AugmentPhase || s.phase == DrawRules.Phase || s.phase == Protocol.Investment || s.phase == Protocol.Result) ShowPage(0);
+                    // [실험] 그리기 턴: 정보 탐색 시작에 그림 4장 공개, 시장 공개 때 정답 발표(내 그림·공개 주가가 도착한 뒤에 띄움)
+                    if (s.draw?.active == true && s.phase == Protocol.Info)
+                        DelayedAction.Run(FxLayer, 0.7f, () => DrawFx.Gallery(FxLayer, Store.Public?.draw, Store.View?.drawing));
+                    if (s.draw?.revealed == true && s.phase == Protocol.Reveal)
+                        DelayedAction.Run(FxLayer, 0.8f, () => DrawFx.Reveal(FxLayer, Store.Public?.draw, Store.Revealed, _c.LocalPlayerId, PlayerName));
                 }
                 if (s.phase == Protocol.Selection && s.currentPlayerId != _lastSelector)
                 {
@@ -843,6 +872,7 @@ namespace BlackWhale.UI.View
             string label = done ? "완료함 · 대기 중"
                 : s.phase == Protocol.Investment ? (Store.OrderLocked ? "다른 참가자 대기" : s.stockSystem ? "실시간 매매 중" : "주문 확정 시 진행")
                 : s.phase == Protocol.Selection ? (s.stockSystem ? "매수 완료 시 진행" : "선택 시 자동 진행")
+                : s.phase == DrawRules.Phase ? "모두 제출 시 진행"
                 : "완료";
             if (s.developerMode && can) label = s.stockSystem && s.phase == Protocol.Investment ? "확인 · 다음 일차" : "확인 · 다음 단계";
             _doneButton.name = developer ? "DeveloperNext" : s.stockSystem && s.phase == Protocol.Investment ? "LiveTradingStatus" : "Button";

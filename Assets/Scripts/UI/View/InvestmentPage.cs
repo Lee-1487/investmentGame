@@ -1082,6 +1082,7 @@ namespace BlackWhale.UI.View
                 case "AUCTION": return "입찰";
                 case Protocol.AbilitySelection: return "능력 선택";
                 case StockRules.AugmentPhase: return "증강 선택";
+                case DrawRules.Phase: return "그래프 그리기";
                 case Protocol.Info: return "정보 탐색";
                 case Protocol.Selection: return "기업 선택";
                 case Protocol.Investment: return "투자 결정";

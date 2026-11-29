@@ -70,7 +70,8 @@ namespace BlackWhale.Rules
                     startingAssets = p.startingAssets, profit = p.profit, endingAssets = p.endingAssets, turnReturnBps = p.turnReturnBps,
                     companyProfits = p.companyProfits.Select(c => new CompanyProfit { companyId = c.companyId, allocatedAssets = c.allocatedAssets, profit = c.profit, returnBps = c.returnBps }).ToList() }).ToArray()),
                 DeveloperCheckpoint.Map(stockReturns, values => values.ToDictionary(p => p.Key, p => p.Value.ToDictionary(c => c.Key, c => c.Value))),
-                DeveloperCheckpoint.Map(stockHistory, values => values.ToDictionary(p => p.Key, p => p.Value.ToDictionary(c => c.Key, c => c.Value)))
+                DeveloperCheckpoint.Map(stockHistory, values => values.ToDictionary(p => p.Key, p => p.Value.ToDictionary(c => c.Key, c => c.Value))),
+                CaptureDrawState() // [실험] 그리기 턴
             };
             return () => { foreach (var action in restore) action(); ProcessedDay = savedDay; liveTrading = savedLive; allLocked = savedLocked; };
         }
@@ -93,6 +94,7 @@ namespace BlackWhale.Rules
             ProcessedDay = 0;
             liveTrading = false;
             ClearSwap(); // 교환 턴이면 GameRoom이 턴 시작 직후 다시 설정한다.
+            ClearDrawing(); // [실험] 그리기 턴이면 GameRoom이 턴 시작 직후 다시 연다.
             foreach (var history in fills.Values) history.Clear();
             foreach (string id in players)
             {

@@ -72,6 +72,13 @@ namespace BlackWhale.UI.Dev
                     controller.ChooseAugment(strategy.SelectAugment(view), strategy.RankStockCompanies(view, s).FirstOrDefault() ?? "AI");
                 return;
             }
+            if (s.stockSystem && s.phase == DrawRules.Phase)
+            {
+                // [실험] 그리기 턴: 그럴듯한 그래프를 한 장 그려 낸다.
+                if (s.draw?.submittedIds?.Contains(controller.LocalPlayerId) != true && !controller.Store.HasPending(DrawRules.Submit))
+                { controller.SubmitDrawing(DrawRules.AutoDrawing(unchecked(seed * 7919 + s.turn * 131))); since = now; }
+                return;
+            }
             if (s.stockSystem && s.phase == Protocol.Selection)
             {
                 if (!controller.CanDraftShares()) return;
@@ -100,6 +107,8 @@ namespace BlackWhale.UI.Dev
                     var supply = s.shareMarket.First(c => c.companyId == holding.companyId);
                     var company = view.companies.First(c => c.companyId == holding.companyId);
                     var days = InformationWindowRules.KnownDays(company);
+                    // [실험] 그리기 턴: 아는 날이 어떤 그림과 맞으면 그 그림대로 움직일 거라고 보고 나머지 날을 채운다(내 그림이면 결말까지).
+                    if (s.draw?.active == true) days = DrawRules.WithDrawing(days, id, view.drawing, s.draw.cards);
                     int day = view.portfolio.processedDay;
                     int? next = days.Skip(day + 1).FirstOrDefault(v => v.HasValue);
                     int max = holding.activeShares + view.portfolio.AvailableToBuy(supply);

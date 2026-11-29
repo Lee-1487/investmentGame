@@ -108,7 +108,7 @@ namespace BlackWhale.Flow
                 var result = Stock.ChooseAugment(Context(player, command.requestId), command.payload.augmentId, command.payload.companyId);
                 if (!result.Success) return CommandResult.Fail(command, result.ErrorCode);
                 WindowInfo.GrantAnalystCoins(Context(), player); PublishState();
-                if (Stock.AllAugmentsChosen) { Enter(Protocol.Info, now, settings.InfoSeconds); SendAllViews(); } else SendView(player);
+                if (Stock.AllAugmentsChosen) { EnterInfoOrDraw(now); SendAllViews(); } else SendView(player);
                 return Success(command);
             }
             return CommandResult.Fail(command, "WRONG_PHASE");

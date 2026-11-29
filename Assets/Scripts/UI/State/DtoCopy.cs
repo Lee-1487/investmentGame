@@ -52,7 +52,8 @@ namespace BlackWhale.UI.State
                 reservedInvestments = Copy(s.reservedInvestments),
                 portfolio = Copy(s.portfolio),
                 companies = s.companies?.Select(Copy).ToArray(),
-                ability = Copy(s.ability), auction = Copy(s.auction), inventory = (string[])s.inventory?.Clone()
+                ability = Copy(s.ability), auction = Copy(s.auction), inventory = (string[])s.inventory?.Clone(),
+                drawing = (int[])s.drawing?.Clone()
             };
 
         public static CompanySeat Copy(CompanySeat s)
@@ -89,7 +90,8 @@ namespace BlackWhale.UI.State
                 shareMarket = s.shareMarket?.Select(c => new CompanyShareState { companyId = c.companyId, totalShares = c.totalShares, fills = c.fills?.ToArray(),
                     owners = c.owners?.Select(p => new ShareOwner { playerId = p.playerId, shares = p.shares, reserved = p.reserved }).ToArray() }).ToArray(),
                 swapTurn = s.swapTurn, swapControllerIds = (string[])s.swapControllerIds?.Clone(), swapAccountIds = (string[])s.swapAccountIds?.Clone(),
-                swapTurns = (int[])s.swapTurns?.Clone(), swapBonusPercent = s.swapBonusPercent
+                swapTurns = (int[])s.swapTurns?.Clone(), swapBonusPercent = s.swapBonusPercent,
+                draw = DrawRules.Copy(s.draw)
             };
 
         public static ReturnPoint Copy(ReturnPoint s)

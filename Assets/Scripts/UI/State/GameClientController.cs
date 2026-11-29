@@ -182,6 +182,14 @@ namespace BlackWhale.UI.State
             if (Store.Public?.phase != StockRules.AugmentPhase || Store.Public.paused || Store.View?.portfolio == null || Store.View.portfolio.augmentChosen || Store.HasPending(StockRules.Choose)) return Block(ErrorCodes.WrongPhase);
             Send(StockRules.Choose, new CommandPayload { augmentId = id, companyId = companyId }); return CommandStatus.Sent;
         }
+        /// <summary>[실험] 그리기 턴: 그림 제출(마감 전에는 다시 보내서 바꿀 수 있다).</summary>
+        public CommandStatus SubmitDrawing(int[] points)
+        {
+            if (Store.Public?.phase != DrawRules.Phase || Store.Public.paused) return Block(ErrorCodes.WrongPhase);
+            if (!DrawRules.IsValid(points)) return Block(ErrorCodes.InvalidRequest);
+            if (Store.HasPending(DrawRules.Submit)) return CommandStatus.AlreadyPending;
+            Send(DrawRules.Submit, new CommandPayload { drawing = (int[])points.Clone() }); return CommandStatus.Sent;
+        }
         public CommandStatus UseDraftPriority()
         {
             if (Store.Public?.phase != Protocol.Selection || Store.Public.paused || Store.HasPending(StockRules.Priority)) return Block(ErrorCodes.WrongPhase);
