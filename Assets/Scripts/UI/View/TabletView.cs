@@ -1375,7 +1375,8 @@ namespace BlackWhale.UI.View
     internal sealed class RankSlot
     {
         private readonly int _index;
-        private readonly Image _border, _icon, _iconFrame;
+        private readonly Image _frame, _border, _inner, _icon, _iconFrame;
+        public static readonly Color MineFrame = new Color32(0xFF, 0x3B, 0x3B, 0xFF); // 내 칸 = 빨간 테두리
         private readonly Text _text, _assets, _rank, _rankDelta;
         private readonly RectTransform _rt;
         private RankRow _row;
@@ -1388,11 +1389,13 @@ namespace BlackWhale.UI.View
         {
             _index = index;
             var bg = UiKit.Panel(column, "RankSlot" + (index + 1), Palette.CardBorder, rounded: true, raycast: true);
+            _frame = bg;
             _rt = bg.rectTransform;
             UiKit.Place(_rt, new Vector2(0.5f, 1), new Vector2(0.5f, 1), PositionOf(index), new Vector2(140, 66));
             _border = UiKit.Panel(_rt, "Fill", Palette.Card, rounded: true);
             UiKit.Stretch(_border.rectTransform, 2, 2, 2, 2);
             var inner = UiKit.Panel(_rt, "Inner", Color.clear);
+            _inner = inner;
             UiKit.Stretch(inner.rectTransform, 2, 2, 2, 2);
 
             // 얼굴 아이콘(플레이어 색으로 물든 도트 얼굴) + 어두운 받침
@@ -1462,8 +1465,12 @@ namespace BlackWhale.UI.View
             string dot = "<color=#" + ColorUtility.ToHtmlStringRGB(Palette.Player(row.PlayerId)) + ">●</color> ";
             _text.text = dot + (string.IsNullOrEmpty(row.Name) ? row.PlayerId : row.Name)
                 + (row.Connected ? "" : " " + Palette.BadText("<size=10>끊김</size>"));
+            // 나는 빨간 테두리(조금 더 두껍게)로 표시한다.
             bool mine = row.PlayerId == localPlayerId;
-            _rt.GetComponent<Image>().color = mine ? Palette.Player(localPlayerId) : Palette.CardBorder;
+            _frame.color = mine ? MineFrame : Palette.CardBorder;
+            float edge = mine ? 3 : 2;
+            UiKit.Stretch(_border.rectTransform, edge, edge, edge, edge);
+            UiKit.Stretch(_inner.rectTransform, edge, edge, edge, edge);
             _border.color = Palette.Card;
             if (row.LiveAssets.HasValue)
             {
