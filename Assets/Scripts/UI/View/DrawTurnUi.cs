@@ -278,7 +278,7 @@ namespace BlackWhale.UI.View
         {
             var s = _c.Store.Public;
             if (s?.draw == null || _status == null) return;
-            string myVote = _c.Store.View?.drawVote;
+            string myVote = DrawRules.NullIfEmpty(_c.Store.View?.drawVote);
             for (int i = 0; i < _cards.Count; i++)
             {
                 var (label, count, button, own) = _cards[i];
@@ -399,6 +399,7 @@ namespace BlackWhale.UI.View
         public static void Winner(RectTransform screen, DrawTurnState draw, int[] mine, string myVote, bool roulette)
         {
             if (screen == null || draw?.cards == null || draw.cards.Length == 0 || string.IsNullOrEmpty(draw.winnerLabel)) return;
+            myVote = DrawRules.NullIfEmpty(myVote); mine = DrawRules.NullIfEmpty(mine);
             var root = Overlay(screen, "DrawWinner", 0);
             var winner = draw.cards.FirstOrDefault(c => c.label == draw.winnerLabel);
             int[] counts = draw.voteCounts ?? new int[0];

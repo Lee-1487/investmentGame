@@ -231,6 +231,9 @@ namespace BlackWhale.UI.State
         public bool CanCompleteStep()
         {
             var s = Store.Public;
+            // [실험] 그리기 턴: 개발자 모드에서도 내 그림 제출·투표 전에는 '다음 단계'로 건너뛰지 않는다(봇이 끝나면 바로 진행됨).
+            if (s?.stockSystem == true && s.phase == DrawRules.Phase && s.draw?.submittedIds?.Contains(LocalPlayerId) != true) return false;
+            if (s?.stockSystem == true && s.phase == DrawRules.VotePhase && s.draw?.votedIds?.Contains(LocalPlayerId) != true) return false;
             if (s?.developerMode == true && s.stockSystem)
                 return IsHost && !s.paused && s.phase != Protocol.Lobby && s.phase != Protocol.Ended && !Store.HasPending("DEV_NEXT");
             if (s?.stockSystem == true && s.phase == Protocol.Investment)

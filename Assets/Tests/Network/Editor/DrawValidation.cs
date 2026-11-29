@@ -39,6 +39,10 @@ namespace BlackWhale.Tests
         {
             Check(DrawRules.IsValid(Ramp(800)) && !DrawRules.IsValid(new int[31].Select((v, i) => i == 0 ? 5 : 0).ToArray())
                 && !DrawRules.IsValid(new int[30]) && !DrawRules.IsValid(new int[31].Select((v, i) => i == 3 ? 1001 : 0).ToArray()) && !DrawRules.IsValid(null), "drawing validation");
+            // Unity JsonUtility는 null을 ""·빈 배열로 보낸다: 클라이언트 복사본은 null로 되돌려야 봇이 투표하고 '투표 안 함'이 맞게 보인다.
+            var jsonView = BlackWhale.UI.State.DtoCopy.Copy(new PlayerView { drawVote = "", drawing = new int[0] });
+            var jsonDraw = DrawRules.Copy(new DrawTurnState { winnerLabel = "", authorId = "", authorDrawing = new int[0] });
+            Check(jsonView.drawVote == null && jsonView.drawing == null && jsonDraw.winnerLabel == null && jsonDraw.authorId == null && jsonDraw.authorDrawing == null, "JsonUtility empty values become null");
             foreach (var company in InvestmentRules.CompanyIds.Where(c => c != "BANK"))
             {
                 var path = DrawRules.ToPath(Ramp(800), company, 11);

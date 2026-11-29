@@ -875,6 +875,8 @@ namespace BlackWhale.UI.View
                 : s.phase == DrawRules.Phase ? "모두 제출 시 진행"
                 : s.phase == DrawRules.VotePhase ? "모두 투표 시 진행"
                 : "완료";
+            if (!can && s.phase == DrawRules.Phase && !done) label = "그림 제출 시 진행";
+            if (!can && s.phase == DrawRules.VotePhase && !done) label = "투표 시 진행";
             if (s.developerMode && can) label = s.stockSystem && s.phase == Protocol.Investment ? "확인 · 다음 일차" : "확인 · 다음 단계";
             _doneButton.name = developer ? "DeveloperNext" : s.stockSystem && s.phase == Protocol.Investment ? "LiveTradingStatus" : "Button";
             UiKit.SetButton(_doneButton, label, can, can ? Palette.Accent : Palette.Disabled, can ? Color.white : Palette.DisabledText);

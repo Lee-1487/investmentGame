@@ -82,9 +82,9 @@ namespace BlackWhale.UI.Dev
             if (s.stockSystem && s.phase == DrawRules.VotePhase)
             {
                 // [실험] 그림 투표: 내 그림이 아닌 것 중 표가 가장 많은 그림(몰표 = 적중 코인)에, 없으면 아무거나.
-                if (view.drawVote == null && !controller.Store.HasPending(DrawRules.Vote) && s.draw?.cards?.Length > 0)
+                if (string.IsNullOrEmpty(view.drawVote) && s.draw?.votedIds?.Contains(controller.LocalPlayerId) != true && !controller.Store.HasPending(DrawRules.Vote) && s.draw?.cards?.Length > 0)
                 {
-                    var mine = view.drawing == null ? null : DrawRules.VisiblePart(view.drawing);
+                    var mine = view.drawing == null || view.drawing.Length == 0 ? null : DrawRules.VisiblePart(view.drawing);
                     var options = s.draw.cards.Select((c, i) => new { c.label, count = s.draw.voteCounts?.Length > i ? s.draw.voteCounts[i] : 0, own = mine != null && c.points.SequenceEqual(mine) })
                         .Where(o => !o.own).ToArray();
                     if (options.Length > 0)

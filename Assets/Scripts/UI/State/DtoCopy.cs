@@ -53,7 +53,8 @@ namespace BlackWhale.UI.State
                 portfolio = Copy(s.portfolio),
                 companies = s.companies?.Select(Copy).ToArray(),
                 ability = Copy(s.ability), auction = Copy(s.auction), inventory = (string[])s.inventory?.Clone(),
-                drawing = (int[])s.drawing?.Clone(), drawVote = s.drawVote
+                // Unity JsonUtility는 null을 빈 배열·빈 문자열로 바꿔 보내므로 다시 null로 맞춘다.
+                drawing = DrawRules.NullIfEmpty(s.drawing), drawVote = DrawRules.NullIfEmpty(s.drawVote)
             };
 
         public static CompanySeat Copy(CompanySeat s)

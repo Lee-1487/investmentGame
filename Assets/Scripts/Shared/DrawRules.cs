@@ -156,10 +156,14 @@ namespace BlackWhale.Shared
             active = s.active, revealed = s.revealed, visibleDays = s.visibleDays,
             submittedIds = (string[])s.submittedIds?.Clone(), votedIds = (string[])s.votedIds?.Clone(),
             voteCounts = (int[])s.voteCounts?.Clone(), noHints = s.noHints,
-            winnerLabel = s.winnerLabel, winnerVotes = s.winnerVotes, amplifyPercent = s.amplifyPercent, voteBonusCoins = s.voteBonusCoins,
+            winnerLabel = NullIfEmpty(s.winnerLabel), winnerVotes = s.winnerVotes, amplifyPercent = s.amplifyPercent, voteBonusCoins = s.voteBonusCoins,
             votes = s.votes?.Select(v => v == null ? null : new DrawVote { playerId = v.playerId, label = v.label }).ToArray(),
             cards = s.cards?.Select(c => c == null ? null : new DrawingCard { label = c.label, points = (int[])c.points?.Clone() }).ToArray(),
-            authorId = s.authorId, companyId = s.companyId, authorLabel = s.authorLabel, authorDrawing = (int[])s.authorDrawing?.Clone() };
+            authorId = NullIfEmpty(s.authorId), companyId = NullIfEmpty(s.companyId), authorLabel = NullIfEmpty(s.authorLabel), authorDrawing = NullIfEmpty(s.authorDrawing) };
+
+        /// <summary>Unity JsonUtility는 null 문자열·배열을 ""·빈 배열로 보낸다. 받은 쪽에서 null로 되돌린다.</summary>
+        public static string NullIfEmpty(string value) => string.IsNullOrEmpty(value) ? null : value;
+        public static int[] NullIfEmpty(int[] value) => value == null || value.Length == 0 ? null : (int[])value.Clone();
     }
 
     /// <summary>[실험] 그리기 턴의 그림 한 장(누가 그렸는지는 없음). points는 0~VisibleDays일.</summary>
