@@ -380,7 +380,8 @@ namespace BlackWhale.UI.View
             // 네모 칸 대신 흰 밑줄만(방송 화면 스타일). 투명 바탕은 클릭·마우스 판정용.
             // 도트 테마: 황토 테두리 카드
             var jobFill = PixelPanel(col, "OwnJob", Palette.CardBorder, Palette.Card, out var job, raycast: true);
-            UiKit.Place(job.rectTransform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 0), new Vector2(140, 124));
+            // 증강 진행도를 읽기 쉽도록 기존 직업 카드보다 넓고 높은 패널을 사용한다.
+            UiKit.Place(job.rectTransform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(12, 0), new Vector2(146, 230));
             var inner = UiKit.Rect(job.transform, "Inner");
             UiKit.Stretch(inner, 2, 2, 2, 4);
             // 제목은 위에 고정, 목록은 아래부터 쌓인다(새 증강이 생기면 기존 것 위에 하나씩 추가).
@@ -390,7 +391,7 @@ namespace BlackWhale.UI.View
             UiKit.Stretch(_abilityLabel.rectTransform, 10, 26, 6, 4);
             // 주식 모드 증강 목록: 내 증강 제목 바로 아래부터 위에서 아래로 표시.
             _augmentList = UiKit.Rect(inner, "AugmentList");
-            UiKit.Stretch(_augmentList, 12, 26, 6, 6);
+            UiKit.Stretch(_augmentList, 6, 30, 6, 8);
             UiKit.Hover(job.gameObject, () => ShowAllPlayersPopup(job.rectTransform), HidePopup);
             UiKit.Click(job.gameObject, () => { HidePopup(); _features?.OpenAbility(); });
         }
@@ -916,19 +917,100 @@ namespace BlackWhale.UI.View
                 h.companyId + ":" + h.buyDays + ":" + h.heldDays + ":" + h.steadyBuyReady + ":" + h.holdToEndReady + ":" + h.estimatedAugmentBonus));
             if (key == _augmentKey) return;
             _augmentKey = key; UiKit.Clear(_augmentList);
-            const float rowHeight = 48f;
+            const float rowHeight = 96f;
             for (int i = 0; i < augments.Length; i++)
             {
                 var row = UiKit.Rect(_augmentList, "Augment_" + augments[i]);
                 row.anchorMin = new Vector2(0, 1); row.anchorMax = new Vector2(1, 1); row.pivot = new Vector2(0, 1);
                 row.offsetMin = new Vector2(0, -(i + 1) * rowHeight); row.offsetMax = new Vector2(0, -i * rowHeight);
-                var label = UiKit.Label(row, "- " + StockRules.Name(augments[i]) + "\n<size=9>" + AugmentProgressLine(augments[i], portfolio?.holdings) + "</size>", 11, Palette.Text, TextAnchor.MiddleLeft);
-                label.horizontalOverflow = HorizontalWrapMode.Wrap;
-                label.verticalOverflow = VerticalWrapMode.Overflow;
-                label.resizeTextForBestFit = true;
-                label.resizeTextMinSize = 8;
-                label.resizeTextMaxSize = 11;
+                BuildAugmentProgressRow(row, augments[i], portfolio?.holdings);
             }
+        }
+
+        private void BuildAugmentProgressRow(RectTransform row, string id, PortfolioHolding[] holdings)
+        {
+            var active = (holdings ?? new PortfolioHolding[0]).Where(h => h.shares > 0).ToArray();
+            bool tracked = id == "STEADY_BUY" || id == "HOLD_TO_END";
+            if (!tracked)
+            {
+                var label = UiKit.Label(row, "- " + StockRules.Name(id) + "\n<size=9>효과 적용 중</size>", 11, Palette.Text, TextAnchor.MiddleLeft);
+                UiKit.Stretch(label.rectTransform, 2, 4, 2, 4);
+                return;
+            }
+
+            var augmentName = UiKit.Label(row, "- " + StockRules.Name(id), 10, Palette.Text, TextAnchor.MiddleLeft, FontStyle.Bold);
+            UiKit.Place(augmentName.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, -2), new Vector2(130, 18));
+
+            var targets = active.OrderByDescending(v => v.shares).ThenBy(v => v.companyId).Take(2).ToArray();
+            if (targets.Length == 0)
+            {
+                BuildEmptyAugmentProgressRow(row, id);
+                return;
+            }
+
+            // 두 기업을 모두 보여주되, 패널을 넘치지 않도록 기업별 진행 행을 압축한다.
+            for (int i = 0; i < targets.Length; i++)
+            {
+                var h = targets[i];
+                float progress = id == "STEADY_BUY"
+                    ? (Mathf.Clamp01(h.buyDays / 2f) + Mathf.Clamp01(h.heldDays / 12f)) * .5f
+                    : Mathf.Clamp01(h.heldDays / 25f);
+                bool ready = id == "STEADY_BUY" ? h.steadyBuyReady : h.holdToEndReady;
+                var item = UiKit.Rect(row, "CompanyProgress_" + h.companyId);
+                item.anchorMin = new Vector2(0, 1); item.anchorMax = new Vector2(1, 1); item.pivot = new Vector2(0, 1);
+                const float gaugeSize = 38f;
+                // 첫 번째 기업은 기존 위치를 유지하고, 두 번째 기업부터 한 줄 간격을 둔다.
+                // 빈 상태 게이지 중심(행 중앙에서 10px 위)과 동일한 기준점에서 시작한다.
+                const float firstGaugeCenter = 47f;
+                float itemTop = firstGaugeCenter - gaugeSize * .5f + i * 58f;
+                item.offsetMin = new Vector2(0, -itemTop - gaugeSize); item.offsetMax = new Vector2(0, -itemTop);
+
+                var back = UiKit.Panel(item, "GaugeBack", new Color(0.08f, 0.07f, 0.06f, .95f));
+                UiKit.Place(back.rectTransform, new Vector2(0, .5f), new Vector2(0, .5f), new Vector2(18, 0), new Vector2(gaugeSize, gaugeSize));
+                back.sprite = ProgressRing; back.type = Image.Type.Simple; back.preserveAspect = true;
+
+                var fill = UiKit.Panel(item, "GaugeFill", ready ? new Color32(0x32, 0x91, 0xFF, 0xFF) : new Color32(0xD6, 0xA9, 0x42, 0xFF));
+                UiKit.Place(fill.rectTransform, new Vector2(0, .5f), new Vector2(0, .5f), new Vector2(18, 0), new Vector2(gaugeSize, gaugeSize));
+                fill.sprite = ProgressRing; fill.type = Image.Type.Filled; fill.fillMethod = Image.FillMethod.Radial360;
+                fill.fillOrigin = 2; fill.fillClockwise = true; fill.fillAmount = ready ? 1f : progress; fill.preserveAspect = true;
+
+                var percent = UiKit.Label(item, ready ? "✓" : Mathf.RoundToInt(progress * 100f) + "%", ready ? 16 : 8,
+                    ready ? new Color32(0xB8, 0xE7, 0xFF, 0xFF) : Palette.Text, TextAnchor.MiddleCenter, FontStyle.Bold);
+                UiKit.Place(percent.rectTransform, new Vector2(0, .5f), new Vector2(0, .5f), new Vector2(18, 0), new Vector2(gaugeSize, gaugeSize));
+
+                string detail = id == "STEADY_BUY"
+                    ? "매수 " + Math.Min(2, h.buyDays) + "/2\n보유 " + Math.Min(12, h.heldDays) + "/12"
+                    : "보유 " + Math.Min(25, h.heldDays) + "/25";
+                if (id == "HOLD_TO_END" && !ready) detail += "\n<size=8>1턴 끝까지 보유</size>";
+                var text = UiKit.Label(item, "<b>" + h.companyId + "</b>\n<size=8>" + detail + "</size>", 9, Palette.Text, TextAnchor.MiddleLeft);
+                UiKit.Stretch(text.rectTransform, 62, 2, 2, 2);
+            }
+        }
+
+        private static void BuildEmptyAugmentProgressRow(RectTransform row, string id)
+        {
+            var augmentName = UiKit.Label(row, "- " + StockRules.Name(id), 10, Palette.Text, TextAnchor.MiddleLeft, FontStyle.Bold);
+            UiKit.Place(augmentName.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, -2), new Vector2(130, 18));
+            const float gaugeSize = 38f;
+            const float firstItemTop = 28f;
+            var item = UiKit.Rect(row, "CompanyProgress_Empty");
+            item.anchorMin = new Vector2(0, 1); item.anchorMax = new Vector2(1, 1); item.pivot = new Vector2(0, 1);
+            item.offsetMin = new Vector2(0, -firstItemTop - gaugeSize); item.offsetMax = new Vector2(0, -firstItemTop);
+
+            var back = UiKit.Panel(item, "GaugeBack", new Color(0.08f, 0.07f, 0.06f, .95f));
+            UiKit.Place(back.rectTransform, new Vector2(0, .5f), new Vector2(0, .5f), new Vector2(18, 0), new Vector2(gaugeSize, gaugeSize));
+            back.sprite = ProgressRing; back.type = Image.Type.Simple; back.preserveAspect = true;
+
+            var fill = UiKit.Panel(item, "GaugeFill", new Color32(0x8A, 0x70, 0x43, 0xFF));
+            UiKit.Place(fill.rectTransform, new Vector2(0, .5f), new Vector2(0, .5f), new Vector2(18, 0), new Vector2(gaugeSize, gaugeSize));
+            fill.sprite = ProgressRing; fill.type = Image.Type.Filled; fill.fillMethod = Image.FillMethod.Radial360;
+            fill.fillOrigin = 2; fill.fillClockwise = true; fill.fillAmount = 0f; fill.preserveAspect = true;
+
+            var percent = UiKit.Label(item, "0%", 8, Palette.SubText, TextAnchor.MiddleCenter, FontStyle.Bold);
+            UiKit.Place(percent.rectTransform, new Vector2(0, .5f), new Vector2(0, .5f), new Vector2(18, 0), new Vector2(gaugeSize, gaugeSize));
+
+            var empty = UiKit.Label(item, "<b>진행 대기</b>\n<size=9>아직 조건 진행 전</size>", 10, Palette.Text, TextAnchor.MiddleLeft);
+            UiKit.Stretch(empty.rectTransform, 62, 4, 2, 4);
         }
 
         private static string AugmentProgressLine(string id, PortfolioHolding[] holdings)
@@ -947,6 +1029,38 @@ namespace BlackWhale.UI.View
                 return string.Join("\n", rows.Select(h => h.companyId + "\n보유일 " + Math.Min(25, h.heldDays) + "/25" + (h.holdToEndReady ? " ✓" : " · 1턴 끝까지 보유 필요")));
             }
             return "효과 적용 중";
+        }
+
+        private static Sprite _progressRing;
+        private static Sprite ProgressRing
+        {
+            get
+            {
+                if (_progressRing != null) return _progressRing;
+                const int size = 128;
+                const float outer = 62f;
+                const float inner = 49f;
+                var texture = new Texture2D(size, size, TextureFormat.RGBA32, false)
+                {
+                    wrapMode = TextureWrapMode.Clamp,
+                    filterMode = FilterMode.Bilinear,
+                    hideFlags = HideFlags.DontSave
+                };
+                var pixels = new Color32[size * size];
+                Vector2 center = new Vector2(size * .5f, size * .5f);
+                for (int y = 0; y < size; y++)
+                for (int x = 0; x < size; x++)
+                {
+                    float distance = Vector2.Distance(new Vector2(x + .5f, y + .5f), center);
+                    float alpha = Mathf.Clamp01(Mathf.Min(outer - distance, distance - inner) + 1f);
+                    pixels[y * size + x] = new Color32(255, 255, 255, (byte)(alpha * 255f));
+                }
+                texture.SetPixels32(pixels);
+                texture.Apply();
+                _progressRing = Sprite.Create(texture, new Rect(0, 0, size, size), new Vector2(.5f, .5f), 100f, 0, SpriteMeshType.FullRect);
+                _progressRing.hideFlags = HideFlags.DontSave;
+                return _progressRing;
+            }
         }
 
         private void UpdateBanner()
