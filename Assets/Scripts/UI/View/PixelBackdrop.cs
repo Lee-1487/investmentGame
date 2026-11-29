@@ -97,10 +97,10 @@ namespace BlackWhale.UI.View
                 _base[y * w + x] = new Color32((byte)Mathf.Min(255, Base.r * v), (byte)Mathf.Min(255, Base.g * v), (byte)Mathf.Min(255, Base.b * v), 255);
             }
 
-            int count = Mathf.Clamp(w * h / 6300, 16, 48); // 글리치 띠: 처음보다 1/3 줄임(4200→6300, 24~72→16~48)
+            int count = Mathf.Clamp(w * h / 9450, 11, 32); // 글리치 띠: 처음의 약 4/9 (1/3씩 두 번 줄임)
             _bands = new Band[count];
             for (int i = 0; i < count; i++) _bands[i] = NewBand(true);
-            _dots = new Vector2Int[Mathf.Clamp(w * h / 9000, 7, 40)]; // 반짝이 점도 1/3 줄임
+            _dots = new Vector2Int[Mathf.Clamp(w * h / 13500, 5, 27)]; // 반짝이 점도 같은 비율
             for (int i = 0; i < _dots.Length; i++) _dots[i] = new Vector2Int(_rng.Next(w), _rng.Next(h));
             _next = 0;
         }
