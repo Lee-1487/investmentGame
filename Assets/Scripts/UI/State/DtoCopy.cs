@@ -52,7 +52,9 @@ namespace BlackWhale.UI.State
                 reservedInvestments = Copy(s.reservedInvestments),
                 portfolio = Copy(s.portfolio),
                 companies = s.companies?.Select(Copy).ToArray(),
-                ability = Copy(s.ability), auction = Copy(s.auction), inventory = (string[])s.inventory?.Clone()
+                ability = Copy(s.ability), auction = Copy(s.auction), inventory = (string[])s.inventory?.Clone(),
+                // Unity JsonUtility는 null을 빈 배열·빈 문자열로 바꿔 보내므로 다시 null로 맞춘다.
+                drawing = DrawRules.NullIfEmpty(s.drawing), drawVote = DrawRules.NullIfEmpty(s.drawVote)
             };
 
         public static CompanySeat Copy(CompanySeat s)
@@ -96,7 +98,9 @@ namespace BlackWhale.UI.State
                     owners = c.owners?.Select(p => new ShareOwner { playerId = p.playerId, shares = p.shares, reserved = p.reserved }).ToArray() }).ToArray(),
                 liveAssets = s.liveAssets?.Select(a => new LiveAssetRow { playerId = a.playerId, totalAssets = a.totalAssets }).ToArray(),
                 swapTurn = s.swapTurn, swapControllerIds = (string[])s.swapControllerIds?.Clone(), swapAccountIds = (string[])s.swapAccountIds?.Clone(),
-                swapTurns = (int[])s.swapTurns?.Clone(), swapBonusPercent = s.swapBonusPercent
+                swapTurns = (int[])s.swapTurns?.Clone(), swapBonusPercent = s.swapBonusPercent,
+                draw = DrawRules.Copy(s.draw),
+                leverageCount = s.leverageCount, liquidationCount = s.liquidationCount
             };
 
         public static ReturnPoint Copy(ReturnPoint s)
@@ -149,6 +153,8 @@ namespace BlackWhale.UI.State
             capacity = s.capacity, usedSlots = s.usedSlots, informationDiscount = s.informationDiscount, draftSharesRemaining = s.draftSharesRemaining,
             augmentChosen = s.augmentChosen, priorityUsed = s.priorityUsed, concentrationCompany = s.concentrationCompany,
             realizedAugmentBonus = s.realizedAugmentBonus,
+            leverageTurn = s.leverageTurn, leverageStartDay = s.leverageStartDay, leverageReturnBps = s.leverageReturnBps,
+            leverageCompany = DrawRules.NullIfEmpty(s.leverageCompany), leverageLiquidated = s.leverageLiquidated,
             augments = (string[])s.augments?.Clone(), candidates = (string[])s.candidates?.Clone(),
             holdings = s.holdings?.Select(CopyHolding).ToArray(),
             insights = s.insights?.Select(v => new StockInsight { companyId = v.companyId, message = v.message, probabilityBps = v.probabilityBps }).ToArray() };

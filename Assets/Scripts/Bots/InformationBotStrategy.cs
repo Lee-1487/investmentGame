@@ -92,11 +92,35 @@ namespace BlackWhale.Bots
         public string SelectAugment(PlayerView view)
         {
             string[] preference = Policy.Personality == BotPersonality.Adventurous
-                ? new[] { "BIO_RESEARCH", "SPACE_PIONEER", "CONCENTRATION", "LONG_TERM", "STEADY_BUY", "HOLD_TO_END", "ANALYST", "HIDDEN_LOSS_CONTROL", "DIVERSIFY", "CASH_INTEREST" }
+                ? new[] { "BIO_RESEARCH", LeverageRules.Id, "SPACE_PIONEER", "CONCENTRATION", "LONG_TERM", "STEADY_BUY", "HOLD_TO_END", "ANALYST", "HIDDEN_LOSS_CONTROL", "DIVERSIFY", "CASH_INTEREST" }
                 : Policy.Personality == BotPersonality.Stable
-                ? new[] { "CASH_INTEREST", "HIDDEN_LOSS_CONTROL", "DIVERSIFY", "LONG_TERM", "STEADY_BUY", "HOLD_TO_END", "ANALYST", "CONCENTRATION", "BIO_RESEARCH", "SPACE_PIONEER" }
-                : new[] { "ANALYST", "DIVERSIFY", "LONG_TERM", "STEADY_BUY", "HOLD_TO_END", "CONCENTRATION", "HIDDEN_LOSS_CONTROL", "BIO_RESEARCH", "SPACE_PIONEER", "CASH_INTEREST" };
+                ? new[] { "CASH_INTEREST", "HIDDEN_LOSS_CONTROL", "DIVERSIFY", "LONG_TERM", "STEADY_BUY", "HOLD_TO_END", "ANALYST", "CONCENTRATION", "BIO_RESEARCH", "SPACE_PIONEER", LeverageRules.Id }
+                : new[] { "ANALYST", "DIVERSIFY", "LONG_TERM", "STEADY_BUY", LeverageRules.Id, "HOLD_TO_END", "CONCENTRATION", "HIDDEN_LOSS_CONTROL", "BIO_RESEARCH", "SPACE_PIONEER", "CASH_INTEREST" };
+            if (LeverageRules.Preview && view.portfolio.candidates.Contains(LeverageRules.Id)) return LeverageRules.Id; // 녹화용
             return preference.FirstOrDefault(id => view.portfolio.candidates.Contains(id)) ?? view.portfolio.candidates.FirstOrDefault();
+        }
+        /// <summary>[실험] 풀베팅: 들고 있는 기업 중 다음에 아는 날까지 크게 오를 것 같은 곳에 레버리지를 건다.
+        /// 성격별 기준(모험 3%p, 전략 6%p, 안정 10%p). 마지막 턴에는 조금이라도 오를 것 같으면 쓴다(안 쓰면 아까우니까).</summary>
+        public string LeverageTarget(PlayerView view, PublicState state)
+        {
+            var p = view?.portfolio;
+            if (p?.holdings == null || view.companies == null) return null;
+            int day = p.processedDay;
+            if (day > 22) return null;
+            bool lastTurn = state.totalTurns > 0 && state.turn >= state.totalTurns;
+            int threshold = lastTurn ? 1 : Policy.Personality == BotPersonality.Adventurous ? 300 : Policy.Personality == BotPersonality.Stable ? 1000 : 600;
+            string best = null; int bestGain = 0;
+            foreach (var h in p.holdings.Where(h => h.companyId != "BANK" && h.activeShares >= 3))
+            {
+                if (!LeverageRules.CanUse(state, p, h.companyId)) continue;
+                var days = KnownDays(view.companies.FirstOrDefault(c => c.companyId == h.companyId));
+                if (!days[day].HasValue) continue;
+                int? next = days.Skip(day + 1).FirstOrDefault(v => v.HasValue);
+                if (!next.HasValue) continue;
+                int gain = next.Value - days[day].Value;
+                if (gain >= threshold && gain > bestGain) { best = h.companyId; bestGain = gain; }
+            }
+            return best;
         }
         private sealed class StockDecision { public bool Buy; public float ReadyAt; }
         private readonly Dictionary<string, StockDecision> stockDecisions = new Dictionary<string, StockDecision>();

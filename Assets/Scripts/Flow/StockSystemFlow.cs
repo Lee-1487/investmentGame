@@ -69,7 +69,7 @@ namespace BlackWhale.Flow
         }
         private IStockMarketSystem Stock => market as IStockMarketSystem;
         private bool StockMode => Stock?.StockEnabled == true;
-        private static bool IsStockCommand(string type) => type == StockRules.Position || type == StockRules.Trade || type == StockRules.Pass || type == StockRules.Choose || type == StockRules.Priority;
+        private static bool IsStockCommand(string type) => type == StockRules.Position || type == StockRules.Trade || type == StockRules.Pass || type == StockRules.Choose || type == StockRules.Priority || type == LeverageRules.Use;
         // 증강 선택은 각자 자기 것을 고른다. 교환은 정보 탐색부터 적용.
         private bool SwapActive => StockMode && phase != StockRules.AugmentPhase && market is ISwapMarket swap && swap.SwapActive;
         private string Account(string player) => SwapActive ? ((ISwapMarket)market).SwapAccount(player) : player;
@@ -101,6 +101,16 @@ namespace BlackWhale.Flow
                 if (!adjusted.Success) return CommandResult.Fail(command, adjusted.ErrorCode);
                 PublishState(); SendAllViews(); return Success(command);
             }
+            if (command.type == LeverageRules.Use)
+            {
+                // [실험] 풀베팅: 게임당 한 번, 실시간 매매 중에만. 교환 턴에는 남의 계좌라 쓸 수 없다.
+                if (phase != Protocol.Investment) return CommandResult.Fail(command, "WRONG_PHASE");
+                if (SwapActive) return CommandResult.Fail(command, "LEVERAGE_SWAP");
+                if (!(market is ILeverageMarket lever)) return CommandResult.Fail(command, "LEVERAGE_UNAVAILABLE");
+                var used = lever.UseLeverage(Context(player, command.requestId), command.payload?.companyId);
+                if (!used.Success) return CommandResult.Fail(command, used.ErrorCode);
+                PublishState(); SendAllViews(); return Success(command);
+            }
             if (command.type == StockRules.Choose)
             {
                 if (phase != StockRules.AugmentPhase) return CommandResult.Fail(command, "WRONG_PHASE");
@@ -108,7 +118,7 @@ namespace BlackWhale.Flow
                 var result = Stock.ChooseAugment(Context(player, command.requestId), command.payload.augmentId, command.payload.companyId);
                 if (!result.Success) return CommandResult.Fail(command, result.ErrorCode);
                 WindowInfo.GrantAnalystCoins(Context(), player); PublishState();
-                if (Stock.AllAugmentsChosen) { Enter(Protocol.Info, now, settings.InfoSeconds); SendAllViews(); } else SendView(player);
+                if (Stock.AllAugmentsChosen) { EnterInfoOrDraw(now); SendAllViews(); } else SendView(player);
                 return Success(command);
             }
             return CommandResult.Fail(command, "WRONG_PHASE");

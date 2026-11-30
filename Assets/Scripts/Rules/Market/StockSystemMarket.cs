@@ -80,7 +80,9 @@ namespace BlackWhale.Rules
                     baseProfit = p.baseProfit, augmentBonus = p.augmentBonus,
                     companyProfits = p.companyProfits.Select(c => new CompanyProfit { companyId = c.companyId, allocatedAssets = c.allocatedAssets, profit = c.profit, baseProfit = c.baseProfit, augmentBonus = c.augmentBonus, returnBps = c.returnBps }).ToList() }).ToArray()),
                 DeveloperCheckpoint.Map(stockReturns, values => values.ToDictionary(p => p.Key, p => p.Value.ToDictionary(c => c.Key, c => c.Value))),
-                DeveloperCheckpoint.Map(stockHistory, values => values.ToDictionary(p => p.Key, p => p.Value.ToDictionary(c => c.Key, c => c.Value)))
+                DeveloperCheckpoint.Map(stockHistory, values => values.ToDictionary(p => p.Key, p => p.Value.ToDictionary(c => c.Key, c => c.Value))),
+                CaptureDrawState(), // [실험] 그리기 턴
+                CaptureLeverageState() // [실험] 풀베팅
             };
             return () => { foreach (var action in restore) action(); ProcessedDay = savedDay; liveTrading = savedLive; allLocked = savedLocked; };
         }
@@ -103,6 +105,7 @@ namespace BlackWhale.Rules
             ProcessedDay = 0;
             liveTrading = false;
             ClearSwap(); // 교환 턴이면 GameRoom이 턴 시작 직후 다시 설정한다.
+            ClearDrawing(); // [실험] 그리기 턴이면 GameRoom이 턴 시작 직후 다시 연다.
             foreach (var history in fills.Values) history.Clear();
             foreach (string id in players)
             {
@@ -229,12 +232,14 @@ namespace BlackWhale.Rules
         public PortfolioState GetPortfolio(string playerId)
         {
             if (!stockPlayers.TryGetValue(playerId, out var p)) return new PortfolioState { holdings = new PortfolioHolding[0], augments = new string[0], candidates = new string[0], insights = new StockInsight[0] };
-            return new PortfolioState { processedDay = ProcessedDay, usedSlots = p.Shares.Values.Sum(), informationDiscount = p.Discount, augmentChosen = p.Chosen,
+            var state = new PortfolioState { processedDay = ProcessedDay, usedSlots = p.Shares.Values.Sum(), informationDiscount = p.Discount, augmentChosen = p.Chosen,
                 draftSharesRemaining = p.DraftSharesRemaining,
                 priorityUsed = p.PriorityUsed, concentrationCompany = p.Focus, augments = p.Augments.ToArray(), candidates = (string[])p.Candidates.Clone(),
                 realizedAugmentBonus = p.RealizedAugmentBonus.Values.Sum(),
                 holdings = p.Shares.Select(v => BuildHolding(playerId, p, v.Key)).ToArray(),
                 insights = Array.Empty<StockInsight>() };
+            DecorateLeveragePortfolio(playerId, state); // [실험] 풀베팅
+            return state;
         }
         public RuleResult TradeShares(RequestContext c, ShareOrder[] requested)
         {
@@ -314,6 +319,8 @@ namespace BlackWhale.Rules
                 var random = new Random(unchecked(stockSeed ^ turn * 7919 ^ Array.IndexOf(players, id) * 397));
                 var available = StockRules.Augments.Where(a => !p.Augments.Contains(a)).ToList();
                 p.Candidates = available.OrderBy(a => random.Next()).Take(3).ToArray();
+                if (LeverageRules.Preview && turn == 1) // [실험] 녹화용: 풀베팅을 맨 앞 후보로(시간 초과 자동 선택도 이것)
+                    p.Candidates = new[] { LeverageRules.Id }.Concat(p.Candidates.Where(c => c != LeverageRules.Id)).Take(3).ToArray();
                 p.Chosen = false;
             }
         }
@@ -342,8 +349,10 @@ namespace BlackWhale.Rules
         {
             if (ProcessedDay >= 30) return;
             int day = ++ProcessedDay;
-            foreach (var p in stockPlayers.Values)
+            foreach (var entry in stockPlayers)
             {
+                var p = entry.Value;
+                bool leverageHeld = false; decimal leverageChange = 0; // [실험] 풀베팅
                 var heldCompanies = new HashSet<string>();
                 foreach (var slot in p.Slots)
                 {
@@ -364,6 +373,7 @@ namespace BlackWhale.Rules
                     if (company == "BANK") p.DepositDays++;
                     if (company == "BANK" && p.Augments.Contains("CASH_INTEREST")) change += .005m;
                     p.Gain[company] += change;
+                    if (AddLeverageSlot(entry.Key, company, change)) { leverageHeld = true; leverageChange = change; }
                     p.DailyQuantity[company][day]++;
                     if (!liveTrading && slot.Claim != null && slot.Plan.Length > 0 && slot.Plan.Max(i => i.exitDay) == day)
                     {
@@ -380,6 +390,7 @@ namespace BlackWhale.Rules
                 }
                 foreach (var company in heldCompanies)
                     p.AugmentHeldDays[company]++;
+                CloseLeverageDay(entry.Key, p, day, leverageChange, leverageHeld);
             }
         }
         private static Interval[] HeldIntervals(int[] quantities)
@@ -403,7 +414,8 @@ namespace BlackWhale.Rules
                 orders[id] = stockPlayers[id].DailyQuantity.Where(v => v.Value.Max() > 0).Select(v => new Investment {
                     companyId = v.Key, weightBps = v.Value.Max() * 10000 / StockRules.Slots, intervals = HeldIntervals(v.Value) }).ToArray();
             stockReturns[turn] = players.ToDictionary(id => id, id => stockPlayers[id].Gain.ToDictionary(
-                v => v.Key, v => StockCompanyRate(id, v.Key, (int)Math.Round(10000m * v.Value / Math.Max(1, stockPlayers[id].DailyQuantity[v.Key].Max())))));
+                v => v.Key, v => StockCompanyRate(id, v.Key, (int)Math.Round(10000m * v.Value / Math.Max(1, stockPlayers[id].DailyQuantity[v.Key].Max())))
+                    + (int)Math.Round(10000m * LeverageExtra(id, v.Key) / Math.Max(1, stockPlayers[id].DailyQuantity[v.Key].Max()))));
             stockHistory[turn] = players.ToDictionary(id => id, id => stockPlayers[id].DailyQuantity.ToDictionary(v => v.Key, v => v.Value.Max()));
             allLocked = true;
         }
@@ -465,6 +477,7 @@ namespace BlackWhale.Rules
                 int rawRate = (int)Math.Round(10000m * p.Gain[v.Key] / heldDays);
                 int baseRate = StockCompanyRate(player, v.Key, rawRate, false);
                 profit += rawProfit + Settlement.Profit(allocated, baseRate - rawRate) + EstimateAugmentBonus(player, v.Key);
+                profit += LeverageExtraProfit(player, v.Key, investable); // [실험] 풀베팅
             }
             return Math.Max(0, investable + profit);
         }
@@ -486,6 +499,12 @@ namespace BlackWhale.Rules
                 long baseAmount = rawProfit + Settlement.Profit(allocated, baseRate - rawRate);
                 long amount = rawProfit + Settlement.Profit(allocated, rate - rawRate);
                 long bonus = amount - baseAmount;
+                // [실험] 풀베팅: 레버리지로 더 붙는 손익은 다른 증강 계산 뒤에 그대로 더한다(증강 보너스로 표시).
+                long leverageProfit = LeverageExtraProfit(player, v.Key, investable);
+                if (leverageProfit != 0 || LeverageExtra(player, v.Key) != 0) {
+                    amount += leverageProfit; bonus += leverageProfit;
+                    rate += (int)Math.Round(10000m * LeverageExtra(player, v.Key) / v.Value.Max());
+                }
                 result.baseProfit += baseAmount; result.augmentBonus += bonus;
                 result.companyProfits.Add(new CompanyProfit { companyId = v.Key, allocatedAssets = allocated, profit = amount, baseProfit = baseAmount, augmentBonus = bonus, returnBps = rate });
                 profit += amount;

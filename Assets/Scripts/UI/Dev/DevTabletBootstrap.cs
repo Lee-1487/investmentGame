@@ -78,6 +78,12 @@ namespace BlackWhale.UI.Dev
             // (도메인 리로드가 꺼져 있어서 static 값이 남으므로 매번 Play할 때 다시 정한다.)
             SwapRules.UsePreview(PlayerPrefs.GetInt(SwapRules.PreviewPrefKey, 0) == 1);
             if (SwapRules.StartTurn > 1) Debug.Log("[BlackWhale] 교환 턴 바로 보기: " + SwapRules.StartTurn + "턴(교환 턴)부터 시작합니다. 끄려면 BlackWhale 메뉴에서 다시 누르세요.");
+            // [실험] 녹화용: 메뉴 'BlackWhale/그리기 턴 바로 보기'가 켜져 있으면 3턴(그래프 그리기 턴)부터 시작(두 메뉴가 다 켜져 있으면 이쪽이 우선).
+            DrawRules.UsePreview(PlayerPrefs.GetInt(DrawRules.PreviewPrefKey, 0) == 1);
+            if (DrawRules.StartTurn > 1) Debug.Log("[BlackWhale] 그리기 턴 바로 보기: " + DrawRules.StartTurn + "턴(그래프 그리기 턴)부터 시작합니다. 끄려면 BlackWhale 메뉴에서 다시 누르세요.");
+            // [실험] 녹화용: 메뉴 'BlackWhale/레버리지 증강 바로 보기'가 켜져 있으면 1턴 증강 후보 맨 앞에 풀베팅이 나오고 봇도 고른다.
+            LeverageRules.UsePreview(PlayerPrefs.GetInt(LeverageRules.PreviewPrefKey, 0) == 1);
+            if (LeverageRules.Preview) Debug.Log("[BlackWhale] 레버리지 증강 바로 보기: 1턴 증강 후보 맨 앞에 '풀베팅 (위험)'이 나옵니다. 끄려면 BlackWhale 메뉴에서 다시 누르세요.");
             if (FindAnyObjectByType<EventSystem>() == null)
             {
                 var events = new GameObject("EventSystem", typeof(EventSystem), typeof(InputSystemUIInputModule));
