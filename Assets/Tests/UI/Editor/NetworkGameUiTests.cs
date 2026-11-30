@@ -961,13 +961,12 @@ namespace BlackWhale.UI.Tests
                 var tablet = TabletView.Create((RectTransform)canvas.transform, controller); tablet.ShowPage(1);
                 yield return null; Canvas.ForceUpdateCanvases();
                 float smallWidth = canvas.GetComponentsInChildren<BarChartGraphic>().First(c => c.name == "Chart").rectTransform.rect.width;
-                Assert.AreEqual(6, canvas.GetComponentsInChildren<Text>().Count(t => t.name == "HiddenTailLabel" && t.text == "hidden"), "each company marks its hidden tail");
+                Assert.IsFalse(canvas.GetComponentsInChildren<Text>().Any(t => t.name == "HiddenTailLabel"), "hidden tail is shaded only, with no 'hidden' text over the % axis");
                 ClickPlanning(canvas, "Expand_AI"); Canvas.ForceUpdateCanvases();
                 var chart = canvas.GetComponentsInChildren<ChartPointerLayer>().Single(c => c.name == "ZoomChart_AI");
-                var hiddenLabel = chart.GetComponentsInChildren<Text>().Single(t => t.name == "HiddenTailLabel");
-                Assert.AreEqual(new Vector2(26f / DayAxis.Count, 0), hiddenLabel.rectTransform.anchorMin);
-                Assert.AreEqual(Vector2.one, hiddenLabel.rectTransform.anchorMax);
-                Assert.IsFalse(hiddenLabel.raycastTarget, "hidden region remains available for chart interaction");
+                var ticks = chart.GetComponentsInChildren<Text>().Where(t => t.name.StartsWith("AxisTick_")).Select(t => t.rectTransform.anchoredPosition.y).OrderBy(y => y).ToArray();
+                for (int i = 1; i < ticks.Length; i++)
+                    Assert.GreaterOrEqual(ticks[i] - ticks[i - 1], BarChartGraphic.AxisLabelHeight, "axis % labels never overlap");
                 Assert.Greater(chart.GetComponent<BarChartGraphic>().rectTransform.rect.width, smallWidth * 2, "enlarged chart fills central tablet outside the pager mask");
                 Assert.IsFalse(chart.GetComponentsInParent<RectMask2D>().Any(), "large graph is not clipped to a company card or page");
                 Assert.IsNull(Field<DayBar[]>(chart.GetComponent<BarChartGraphic>(), "_bars")[20].Bps, "zoom never reveals hidden prices");
