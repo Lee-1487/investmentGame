@@ -51,7 +51,7 @@ namespace BlackWhale.UI.Tests
                 Assert.AreEqual(1, tutorial.Room.Snapshot().turn);
                 Assert.IsFalse(tutorial.Room.Snapshot().developerMode);
                 Assert.IsNotNull(tutorial.GetComponentInChildren<TabletView>(), "uses the actual game view");
-                while (tutorial.Step < 25)
+                while (tutorial.Step < 26)
                 {
                     int step = tutorial.Step;
                     yield return new WaitForSecondsRealtime(.55f);
@@ -59,9 +59,9 @@ namespace BlackWhale.UI.Tests
                     var target = tutorial.Coach.Target;
                     Assert.IsNotNull(target, "real target is present at lesson " + step);
                     var next = tutorial.GetComponentsInChildren<Button>().Single(b => b.name == "TutorialNext");
-                    if (step == 5 || step == 9 || step == 16 || step == 23)
+                    if (step == 5 || step == 9 || step == 16 || step == 24)
                     {
-                        if (step == 23) yield return new WaitForSecondsRealtime(5.2f);
+                        if (step == 24) yield return new WaitForSecondsRealtime(5.2f);
                         Canvas.ForceUpdateCanvases();
                         CapturePlanningScreen(canvas, "guided-tutorial-" + step);
                     }
@@ -158,6 +158,8 @@ namespace BlackWhale.UI.Tests
                 var practice = ui.GetComponentInChildren<AugmentPracticeRound>();
                 Assert.IsNotNull(practice, "practice round launches for selected augment");
                 Assert.IsNotNull(practice.GetComponentInChildren<TabletView>(), "uses the real game view");
+                var augmentRow = practice.GetComponentsInChildren<RectTransform>().Single(t => t.name == "Augment_SPACE_PIONEER");
+                Assert.IsNotNull(augmentRow.GetComponentsInChildren<Image>().FirstOrDefault(img => img.name == "GaugeFill"), "all augments display radial progress gauge");
                 practice.GetComponentsInChildren<Button>().Single(b => b.name == "ClosePracticeRound").onClick.Invoke();
                 yield return null;
                 Assert.IsNotNull(ui.GetComponentsInChildren<Button>().Single(b => b.name == "OpenAugmentLab"));
