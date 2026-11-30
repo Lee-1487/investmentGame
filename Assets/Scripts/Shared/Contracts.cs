@@ -96,8 +96,11 @@ namespace BlackWhale.Shared
         public bool isBot;
         public string botDifficulty, botPersonality;
         public string[] augments;
+        public PortfolioHolding[] augmentProgress;
+        public long realizedAugmentBonus;
     }
     [Serializable] public sealed class CompanySeat { public string companyId; public int remainingSeats; }
+    [Serializable] public sealed class LiveAssetRow { public string playerId; public long totalAssets; }
     [Serializable] public sealed class PublicState
     {
         public string schemaVersion = "1.0", roomId, phase, currentPlayerId = "";
@@ -119,6 +122,8 @@ namespace BlackWhale.Shared
         public int totalTurns;
         public string[] draftOrder;
         public CompanyShareState[] shareMarket;
+        // 현재 턴의 미실현 손익을 반영한 실시간 순위용 자산. 정보구매 코인은 포함하지 않는다.
+        public LiveAssetRow[] liveAssets;
         public LobbySettings lobbySettings;
         // [실험] 자산 교환 턴: swapControllerIds[i]가 swapAccountIds[i] 계좌를 조종한다.
         public bool swapTurn;
@@ -181,6 +186,8 @@ namespace BlackWhale.Shared
         public int rank, turnReturnBps, cumulativeReturnBps;
         public string playerId;
         public long totalAssets, cumulativeProfit;
+        public long turnBaseProfit, augmentBonus;
+        public int augmentBonusReturnBps;
         public ReturnPoint[] returnHistory;
         // [실험] 교환 턴 정산: 내가 조종한 계좌와 그 계좌의 손익·수익률, 내가 받은 견제 보너스(가장 많이 떨어뜨린 사람만)
         public string swapAccountId;

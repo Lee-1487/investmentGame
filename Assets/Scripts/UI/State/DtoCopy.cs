@@ -61,7 +61,13 @@ namespace BlackWhale.UI.State
             => s == null ? null : new CompanySeat { companyId = s.companyId, remainingSeats = s.remainingSeats };
 
         public static Player Copy(Player s)
-            => s == null ? null : new Player { playerId = s.playerId, displayName = s.displayName, connected = s.connected, ready = s.ready, isBot = s.isBot, botDifficulty = s.botDifficulty, botPersonality = s.botPersonality, augments = (string[])s.augments?.Clone() };
+            => s == null ? null : new Player { playerId = s.playerId, displayName = s.displayName, connected = s.connected, ready = s.ready, isBot = s.isBot, botDifficulty = s.botDifficulty, botPersonality = s.botPersonality,
+                augments = (string[])s.augments?.Clone(), augmentProgress = s.augmentProgress?.Select(CopyHolding).ToArray(), realizedAugmentBonus = s.realizedAugmentBonus };
+
+        private static PortfolioHolding CopyHolding(PortfolioHolding s)
+            => s == null ? null : new PortfolioHolding { companyId = s.companyId, shares = s.shares, activeShares = s.activeShares,
+                consecutiveTurns = s.consecutiveTurns, buyDays = s.buyDays, heldDays = s.heldDays,
+                steadyBuyReady = s.steadyBuyReady, holdToEndReady = s.holdToEndReady, estimatedAugmentBonus = s.estimatedAugmentBonus };
 
         public static PublicState Copy(PublicState s)
             => s == null ? null : new PublicState
@@ -90,6 +96,7 @@ namespace BlackWhale.UI.State
                 stockSystem = s.stockSystem, totalTurns = s.totalTurns, draftOrder = (string[])s.draftOrder?.Clone(),
                 shareMarket = s.shareMarket?.Select(c => new CompanyShareState { companyId = c.companyId, totalShares = c.totalShares, fills = c.fills?.ToArray(),
                     owners = c.owners?.Select(p => new ShareOwner { playerId = p.playerId, shares = p.shares, reserved = p.reserved }).ToArray() }).ToArray(),
+                liveAssets = s.liveAssets?.Select(a => new LiveAssetRow { playerId = a.playerId, totalAssets = a.totalAssets }).ToArray(),
                 swapTurn = s.swapTurn, swapControllerIds = (string[])s.swapControllerIds?.Clone(), swapAccountIds = (string[])s.swapAccountIds?.Clone(),
                 swapTurns = (int[])s.swapTurns?.Clone(), swapBonusPercent = s.swapBonusPercent,
                 draw = DrawRules.Copy(s.draw),
@@ -105,6 +112,7 @@ namespace BlackWhale.UI.State
                 rank = s.rank,
                 turnReturnBps = s.turnReturnBps,
                 cumulativeReturnBps = s.cumulativeReturnBps,
+                turnBaseProfit = s.turnBaseProfit, augmentBonus = s.augmentBonus, augmentBonusReturnBps = s.augmentBonusReturnBps,
                 playerId = s.playerId,
                 totalAssets = s.totalAssets,
                 cumulativeProfit = s.cumulativeProfit,
@@ -144,10 +152,11 @@ namespace BlackWhale.UI.State
             processedDay = s.processedDay,
             capacity = s.capacity, usedSlots = s.usedSlots, informationDiscount = s.informationDiscount, draftSharesRemaining = s.draftSharesRemaining,
             augmentChosen = s.augmentChosen, priorityUsed = s.priorityUsed, concentrationCompany = s.concentrationCompany,
+            realizedAugmentBonus = s.realizedAugmentBonus,
             leverageTurn = s.leverageTurn, leverageStartDay = s.leverageStartDay, leverageReturnBps = s.leverageReturnBps,
             leverageCompany = DrawRules.NullIfEmpty(s.leverageCompany), leverageLiquidated = s.leverageLiquidated,
             augments = (string[])s.augments?.Clone(), candidates = (string[])s.candidates?.Clone(),
-            holdings = s.holdings?.Select(v => new PortfolioHolding { companyId = v.companyId, shares = v.shares, activeShares = v.activeShares, consecutiveTurns = v.consecutiveTurns }).ToArray(),
+            holdings = s.holdings?.Select(CopyHolding).ToArray(),
             insights = s.insights?.Select(v => new StockInsight { companyId = v.companyId, message = v.message, probabilityBps = v.probabilityBps }).ToArray() };
     }
 }

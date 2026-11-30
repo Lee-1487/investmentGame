@@ -123,9 +123,11 @@ namespace BlackWhale.UI.Dev
                 { controller.UseLeverage(lever); since = now; return; }
                 foreach (var id in strategy.RankStockCompanies(view, s))
                 {
-                    var holding = view.portfolio.holdings.First(h => h.companyId == id);
-                    var supply = s.shareMarket.First(c => c.companyId == holding.companyId);
-                    var company = view.companies.First(c => c.companyId == holding.companyId);
+                    var holding = view.portfolio.holdings.FirstOrDefault(v => v.companyId == id);
+                    if (holding == null) continue;
+                    var supply = s.shareMarket.FirstOrDefault(c => c.companyId == id);
+                    var company = view.companies.FirstOrDefault(c => c.companyId == id);
+                    if (supply == null || company == null) continue;
                     var days = InformationWindowRules.KnownDays(company);
                     // [실험] 그리기 턴: 아는 날이 어떤 그림과 맞으면 그 그림대로 움직일 거라고 보고 나머지 날을 채운다(내 그림이면 결말까지).
                     if (s.draw?.active == true && s.draw.winnerLabel != null)

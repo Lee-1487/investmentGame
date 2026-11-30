@@ -16,6 +16,7 @@ namespace BlackWhale.UI.View
         {
             public Text Heading, Owners, Position;
             public int Quantity = 1;
+            public int LiveTradeDirection;
             public Button[] Actions;
             public BarChartGraphic Chart;
             public RectTransform Inventory, SliderRoot;
@@ -30,6 +31,8 @@ namespace BlackWhale.UI.View
             public Image TradableDot;          // 실시간 매매: 매매 가능하면 카드 왼쪽 위 흰 점
             public RectTransform MineBadge;    // '내 n주 · 매매 가능'
             public Text MineBadgeText;
+            public Text TradeMarker;
+            public int InitialShares;
             public Image Shade;                // 미보유 기업 흐린 덮개
             public Button Leverage;            // [실험] 풀베팅: 레버리지 사용 버튼(두 번 눌러 확정)
             public Text LeverageText;
@@ -57,6 +60,7 @@ namespace BlackWhale.UI.View
         private PortfolioState Portfolio => controller.Store.View?.portfolio;
         /// <summary>내가 매매하는 계좌. [실험] 교환 턴에는 조종 중인 다음 자리 사람의 계좌.</summary>
         private string Me => SwapRules.ActingAccount(State, controller.LocalPlayerId);
+        private string MeName => LiveScreenModels.Name(State, Me);
         private string BuildKey => State.turn + ":" + State.phase + ":" + State.selectionIndex + ":" + State.currentPlayerId + ":" + State.developerRevision;
         private bool Editable => controller.CanDraftShares();
         private int Holding(string id) => State.shareMarket?.FirstOrDefault(c => c.companyId == id)?.owners?.Where(v => v.playerId == Me)
@@ -202,7 +206,7 @@ namespace BlackWhale.UI.View
             var panel = UiKit.Panel(cell, "ShareCardBackground", Palette.Card, rounded: true); UiKit.Stretch(panel.rectTransform);
             UiKit.AddFrame(panel, Palette.CardBorder);
             var r = panel.rectTransform;
-            var card = new Card(); cards[id] = card;
+            var card = new Card { InitialShares = targets.TryGetValue(id, out var initial) ? initial : Holding(id) }; cards[id] = card;
             // 1줄: 기업명·수량(왼쪽) | 내 보유 배지 · 확대(오른쪽)   2줄: 플레이어별 보유   3줄~: 차트
             // (예전에는 제목이 가운데 버튼 안에 있어 아래 줄 보유 표시와 겹쳐 보였음)
             card.Heading = Label(r, "", 5, 22, 14); card.Heading.name = "ShareHeading_" + id;
@@ -218,6 +222,12 @@ namespace BlackWhale.UI.View
             card.MineBadgeText = UiKit.Label(badge.transform, "", 11, Palette.OnAccent, TextAnchor.MiddleCenter, FontStyle.Bold);
             UiKit.Stretch(card.MineBadgeText.rectTransform);
             card.MineBadge.gameObject.SetActive(false);
+            card.TradeMarker = UiKit.Label(r, "", 11, Palette.Text, TextAnchor.MiddleCenter, FontStyle.Bold);
+            card.TradeMarker.name = "TradeMarker_" + id;
+            // 매수·매도 표시를 기업명 뒤가 아니라 확대 버튼 바로 왼쪽에 고정한다.
+            // 확대 버튼은 우측 기준 -6, 폭 58이므로 2px 간격을 둔 -66에 배치한다.
+            UiKit.Place(card.TradeMarker.rectTransform, Vector2.one, Vector2.one, new Vector2(-66, -5), new Vector2(70, 22));
+            card.TradeMarker.gameObject.SetActive(false);
             card.Owners = Label(r, "", 30, 18, 12); card.Owners.name = "ShareOwners_" + id;
             card.Owners.rectTransform.offsetMin = new Vector2(10, card.Owners.rectTransform.offsetMin.y);
             card.Owners.horizontalOverflow = HorizontalWrapMode.Wrap; card.Owners.verticalOverflow = VerticalWrapMode.Truncate;
@@ -328,7 +338,7 @@ namespace BlackWhale.UI.View
             Color invested = Palette.Player(Me);
             invested.a = 0.35f;
             for (int i = 0; i < total; i++) card.BankUnits[i].color = i < used ? invested : gold;
-            card.BankLabel.text = "<color=#E0D2B4><b>자동 예금</b></color> · " + (State.swapTurn ? Me + " 계좌" : "내") + " BANK <b>" + cash + "</b>/" + total + "칸  <size=11><color=#B39C74>기업을 덜 살수록 늘어납니다</color></size>";
+            card.BankLabel.text = "<color=#E0D2B4><b>자동 예금</b></color> · " + (State.swapTurn ? MeName + " 계좌" : "내") + " BANK <b>" + cash + "</b>/" + total + "칸  <size=11><color=#B39C74>기업을 덜 살수록 늘어납니다</color></size>";
         }
 
         private int OtherShares(string id) => State.shareMarket?.FirstOrDefault(c => c.companyId == id)?.owners?.Where(v => v.playerId != Me)
@@ -337,7 +347,7 @@ namespace BlackWhale.UI.View
         {
             if (id != "BANK")
             {
-                // [실험] 풀베팅: 카드 오른쪽 위(확대 버튼 왼쪽). 실수 방지로 3초 안에 한 번 더 눌러야 건다.
+                // [실험] 풀베팅: 카드 오른쪽 위(확대 버튼·매수/매도 표시 왼쪽). 실수 방지로 3초 안에 한 번 더 눌러야 건다.
                 card.Leverage = UiKit.Button(parent, "레버리지", 11, Palette.Maroon, Palette.MaroonText, () =>
                 {
                     if (!LeverageRules.CanUse(State, Portfolio, id)) return;
@@ -346,7 +356,7 @@ namespace BlackWhale.UI.View
                 });
                 card.Leverage.name = "Leverage_" + id;
                 card.LeverageText = card.Leverage.GetComponentInChildren<Text>();
-                UiKit.Place((RectTransform)card.Leverage.transform, Vector2.one, Vector2.one, new Vector2(-70, -5), new Vector2(78, 22));
+                UiKit.Place((RectTransform)card.Leverage.transform, Vector2.one, Vector2.one, new Vector2(-138, -5), new Vector2(78, 22)); // 확대 버튼·매수/매도 표시 왼쪽
                 card.Leverage.gameObject.SetActive(false);
             }
             var controls = UiKit.Rect(parent, "LiveOrders_" + id);
@@ -355,7 +365,7 @@ namespace BlackWhale.UI.View
             card.Position = UiKit.Label(controls, "", 12, Palette.Text, TextAnchor.MiddleCenter);
             UiKit.Anchor(card.Position.rectTransform, .12f, .5f, .88f, 1, 1, 1);
             card.Actions = new Button[6];
-            string[] labels = { "모두 진입", "진입", "청산", "모두 청산", "−", "+" };
+            string[] labels = { "모두 매수", "매수", "매도", "모두 매도", "−", "+" };
             for (int i = 0; i < labels.Length; i++)
             {
                 int action = i;
@@ -369,6 +379,8 @@ namespace BlackWhale.UI.View
                     }
                     int target = action == 0 ? max : action == 1 ? h.activeShares + card.Quantity :
                         action == 2 ? h.activeShares - card.Quantity : 0;
+                    card.LiveTradeDirection = action == 0 || action == 1 ? 1 : -1;
+                    RefreshCards(false);
                     controller.SetStockPosition(id, target);
                 });
                 button.name = "LiveOrder_" + id + "_" + i;
@@ -405,7 +417,7 @@ namespace BlackWhale.UI.View
             if (summary != null) summary.text = State.phase == Protocol.Selection
                 ? (Editable ? "내 차례 · 남은 매수 " + Portfolio.draftSharesRemaining + "/15주" : pending ? "매수 처리 중" : State.currentPlayerId + " 차례") + " · 보유 " + Portfolio.usedSlots + "/30주 · BANK " + Portfolio.CashSlots + "주"
                 : State.phase == Protocol.Info ? "정보 탐색 · 차트를 누르면 크게 볼 수 있습니다."
-                : State.phase == Protocol.Investment && State.swapTurn ? "<color=#FF6B6B><b>교환 턴</b></color> · <b>" + Me + " 계좌</b>를 조종 중 · 내릴 기업을 사서 최대한 떨어뜨리세요 · 현재 " + StockRules.CurrentDay(State, Portfolio) + "/30일차"
+                : State.phase == Protocol.Investment && State.swapTurn ? "<color=#FF6B6B><b>교환 턴</b></color> · <b>" + MeName + " 계좌</b>를 조종 중 · 내릴 기업을 사서 최대한 떨어뜨리세요 · 현재 " + StockRules.CurrentDay(State, Portfolio) + "/30일차"
                 : State.phase == Protocol.Investment ? (State.leverageCount > 0 ? "<color=#FF6B6B><b>레버리지 " + State.leverageCount + "명</b></color> · " : "") + "실시간 매매 · 현재 " + StockRules.CurrentDay(State, Portfolio) + "/30일차 · "
                     + (State.lobbySettings?.daySeconds ?? StockRules.DaySeconds) + "초/일 · 실선 매수 · 점선 매도 · 색상은 참가자별"
                 : "확정된 기업별 주식 현황 · 차트를 눌러 확인하세요.";
@@ -433,14 +445,29 @@ namespace BlackWhale.UI.View
                     for (int i = 0; i < available.Length; i++) card.Actions[i].interactable = enabled && available[i];
                 }
                 // 매매 가능: 네모 테두리·보유 주 네모 배지 대신 카드 왼쪽 위 흰 점만(보유 수는 아래 '보유 N' 줄에 있음)
-                card.Frame.enabled = false;
+                int draft = card.InitialShares;
+                bool hasDraft = targets.TryGetValue(id, out draft);
+                bool draftChanged = card.Slider != null && hasDraft && draft != card.InitialShares;
+                bool liveChanged = card.Slider == null && card.LiveTradeDirection != 0;
+                bool changed = draftChanged || liveChanged;
+                bool buy = draftChanged ? draft > card.InitialShares : card.LiveTradeDirection > 0;
+                Color tradeColor = buy ? Palette.Good : Palette.Bad;
+                card.Frame.enabled = changed;
+                card.Frame.effectColor = tradeColor;
+                card.Frame.effectDistance = changed ? new Vector2(3, -3) : Vector2.zero;
+                if (card.TradeMarker != null)
+                {
+                    card.TradeMarker.gameObject.SetActive(changed);
+                    card.TradeMarker.text = buy ? "▲ 매수" : "▼ 매도";
+                    card.TradeMarker.color = tradeColor;
+                }
                 card.MineBadge.gameObject.SetActive(false);
                 card.TradableDot.gameObject.SetActive(tradable);
                 card.Shade.gameObject.SetActive(false);
                 card.Heading.rectTransform.offsetMin = new Vector2(tradable ? 22 : 10, card.Heading.rectTransform.offsetMin.y);
                 bool leverageShown = RefreshLeverage(card, id);
-                card.Heading.rectTransform.offsetMax = new Vector2(leverageShown ? -150 : -70, card.Heading.rectTransform.offsetMax.y);
-                card.Owners.text = string.Join("  ", owners.Select(o => "<color=#" + ColorUtility.ToHtmlStringRGB(Palette.Player(o.playerId)) + ">" + o.playerId + " ■" + (o.shares + o.reserved) + "</color>"));
+                card.Heading.rectTransform.offsetMax = new Vector2(leverageShown ? -220 : -70, card.Heading.rectTransform.offsetMax.y);
+                card.Owners.text = string.Join("  ", owners.Select(o => "<color=#" + ColorUtility.ToHtmlStringRGB(Palette.Player(o.playerId)) + ">" + LiveScreenModels.Name(State, o.playerId) + " ■" + (o.shares + o.reserved) + "</color>"));
                 if (State.phase == Protocol.Investment && id != "BANK")
                     card.Owners.text = "잔여 " + Math.Max(0, total - used) + "/" + total + "주  ·  " + card.Owners.text;
                 var visible = controller.Store.View?.companies?.FirstOrDefault(c => c.companyId == id);
@@ -477,7 +504,7 @@ namespace BlackWhale.UI.View
                 card.Stamp.gameObject.SetActive(soldOut);
                 if (soldOut && !card.WasSoldOut && !first) UiAnim.Pulse(card.Stamp.rectTransform, 0.1f, 1.35f);
                 card.WasSoldOut = soldOut;
-                card.Count.text = targets[id] > 0 ? (State.swapTurn ? Me + " " : "내 ") + targets[id] + "주" : "";
+                card.Count.text = targets[id] > 0 ? (State.swapTurn ? MeName + " " : "내 ") + targets[id] + "주" : "";
                 card.Count.color = Palette.Player(Me);
                 card.SliderRoot.anchorMin = new Vector2(other / 20f, 0); card.SliderRoot.anchorMax = Vector2.one;
                 card.SliderRoot.offsetMin = Vector2.zero; card.SliderRoot.offsetMax = Vector2.zero;

@@ -378,6 +378,9 @@ namespace BlackWhale.Rules
                     turnReturnBps = lastTurnReturn[r.Key],
                     cumulativeProfit = assets[r.Key] - rules.initialAssets,
                     cumulativeReturnBps = Settlement.ReturnBps(rules.initialAssets, assets[r.Key]),
+                    turnBaseProfit = settledPlayers.TryGetValue(turn, out var detail) ? detail.FirstOrDefault(p => p.playerId == r.Key)?.baseProfit ?? 0 : 0,
+                    augmentBonus = settledPlayers.TryGetValue(turn, out detail) ? detail.FirstOrDefault(p => p.playerId == r.Key)?.augmentBonus ?? 0 : 0,
+                    augmentBonusReturnBps = AugmentBonusRate(r.Key),
                     returnHistory = history[r.Key].Select(h => new ReturnPoint { turn = h.turn, returnBps = h.returnBps }).ToArray(),
                     swapAccountId = SwapAccountOf(r.Key), swapAccountProfit = SwapProfitOf(r.Key), swapBonus = SwapBonusOf(r.Key), swapAccountReturnBps = SwapReturnOf(r.Key)
                 }).ToArray()
@@ -386,6 +389,13 @@ namespace BlackWhale.Rules
 
         // ---------------- helpers ----------------
 
+        private int AugmentBonusRate(string player)
+        {
+            if (!settledPlayers.TryGetValue(turn, out var results)) return 0;
+            var result = results.FirstOrDefault(p => p.playerId == player);
+            return result == null ? 0 : Settlement.ReturnBps(result.startingAssets, result.startingAssets + result.augmentBonus);
+        }
+
         private static Scoreboard CopyBoard(Scoreboard board)
         {
             return new Scoreboard { turn = board.turn, phase = board.phase, rankingFinalForTurn = board.rankingFinalForTurn,
@@ -393,6 +403,7 @@ namespace BlackWhale.Rules
                 rows = board.rows.Select(r => new ScoreRow { rank = r.rank, playerId = r.playerId,
                     totalAssets = r.totalAssets, turnReturnBps = r.turnReturnBps, cumulativeProfit = r.cumulativeProfit,
                     cumulativeReturnBps = r.cumulativeReturnBps,
+                    turnBaseProfit = r.turnBaseProfit, augmentBonus = r.augmentBonus, augmentBonusReturnBps = r.augmentBonusReturnBps,
                     returnHistory = r.returnHistory.Select(h => new ReturnPoint { turn = h.turn, returnBps = h.returnBps }).ToArray(),
                     swapAccountId = r.swapAccountId, swapAccountProfit = r.swapAccountProfit, swapBonus = r.swapBonus, swapAccountReturnBps = r.swapAccountReturnBps
                 }).ToArray() };

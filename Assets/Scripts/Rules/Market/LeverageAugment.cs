@@ -57,14 +57,24 @@ namespace BlackWhale.Rules
             l.Return += heldChange * LeverageRules.Multiplier;
             if (l.Return * 10000m > LeverageRules.LiquidationBps) return;
             l.Liquidated = true; l.LiquidatedDay = day;
+            // 직접 전부 판 것과 똑같이 처리(다른 증강 보너스 확정, 보유 기록 초기화)
+            if (p.Shares[l.Company] > 0) RealizeAugmentBonus(p, player, l.Company);
             int sold = 0;
             foreach (var slot in p.Slots.Where(s => s.Claim == l.Company)) { slot.Claim = null; slot.Active = false; slot.Plan = Array.Empty<Interval>(); sold++; }
             p.Shares[l.Company] = 0; p.Streak[l.Company] = 0;
+            if (sold > 0) p.AugmentSoldCompanies.Add(l.Company);
+            ResetAugmentHoldingSession(p, l.Company);
             if (sold > 0) fills[l.Company].Add(new StockFill { playerId = player, day = day, quantity = -sold });
         }
 
         private decimal LeverageExtra(string player, string company)
             => ActiveLeverage(player) is LeverageState l && l.Company == company ? l.Extra : 0m;
+
+        private long LeverageExtraProfit(string player, string company, long investable)
+        {
+            decimal extra = LeverageExtra(player, company);
+            return extra == 0 ? 0 : (long)Math.Round(investable * extra / StockRules.Slots, MidpointRounding.AwayFromZero);
+        }
 
         private void DecorateLeveragePortfolio(string player, PortfolioState state)
         {
