@@ -150,6 +150,7 @@ namespace BlackWhale.UI.State
             augmentChosen = s.augmentChosen, priorityUsed = s.priorityUsed, concentrationCompany = s.concentrationCompany,
             realizedAugmentBonus = s.realizedAugmentBonus,
             augments = (string[])s.augments?.Clone(), candidates = (string[])s.candidates?.Clone(),
+            candidateRerolled = (bool[])s.candidateRerolled?.Clone(), downturnEntries = s.downturnEntries,
             holdings = s.holdings?.Select(CopyHolding).ToArray(),
             insights = s.insights?.Select(v => new StockInsight { companyId = v.companyId, message = v.message, probabilityBps = v.probabilityBps }).ToArray() };
     }

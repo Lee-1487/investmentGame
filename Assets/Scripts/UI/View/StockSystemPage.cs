@@ -468,8 +468,8 @@ namespace BlackWhale.UI.View
         }
         private void BuildAugments()
         {
-            Label(root, "증강 선택 · 1·4턴에 하나씩, 최대 2개 선택합니다", 0, 40, 20);
-            Label(root, "선택한 증강: " + string.Join(" / ", Portfolio.augments.Select(StockRules.Name)), 42, 35, 13);
+            Label(root, "증강 선택 · 1개 보유 · 4턴에 새 증강으로 교체", 0, 40, 20);
+            Label(root, "카드마다 1회 다시 뽑기 · 최대 6개 후보 확인 · 최종 1개 선택", 42, 35, 13);
             if (Portfolio.augmentChosen) { Label(root, "선택 완료 · 다른 플레이어를 기다리는 중입니다.", 100, 100, 18); return; }
             var choices = (Portfolio.candidates ?? new string[0]).Where(c => !string.IsNullOrEmpty(c)).ToArray();
             // 후보 수만큼 칸을 나눈다(3칸 고정이면 후보가 2개일 때 한 칸이 비어 보임)
@@ -485,26 +485,35 @@ namespace BlackWhale.UI.View
                 UiKit.AddFrame(panel, Palette.CardBorder);
                 // 증강 이름은 규칙 카탈로그의 원래 표기를 그대로 사용합니다.
                 // HIDDEN 손실 제어도 다른 증강 이름과 마찬가지로 한 줄로 표시합니다.
-                var name = UiKit.Label(panel.transform, StockRules.Name(id), 20, Palette.Accent, TextAnchor.UpperCenter, FontStyle.Bold); UiKit.Stretch(name.rectTransform, 12, 20, 12, 0);
+                var category = Label(panel.rectTransform, StockRules.Category(id), 8, 22, 13);
+                category.alignment = TextAnchor.MiddleCenter; category.color = Palette.SubText;
+                var name = UiKit.Label(panel.transform, StockRules.Name(id), 20, Palette.Accent, TextAnchor.UpperCenter, FontStyle.Bold); UiKit.Stretch(name.rectTransform, 12, 34, 12, 0);
                 var description = UiKit.Label(panel.transform, StockRules.Description(id), 15, Palette.Text, TextAnchor.UpperLeft);
                 // 아래쪽으로 확장된 카드 안에서 설명 영역의 아래쪽을 이미지 바로 위까지 확장합니다.
                 // 특히 HIDDEN 설명은 문장이 길기 때문에 이미지와의 여백을 더 줄여 세로 공간을 확보합니다.
                 // 글자 크기는 다른 설명과 크게 차이 나지 않도록 13~15 범위에서만 자동 조정합니다.
                 // 문장을 강제로 잘라내지 않고 모두 표시하여 설명의 의미가 사라지지 않게 합니다.
-                float descriptionBottom = id == "HIDDEN_LOSS_CONTROL" ? 205 : 220;
-                UiKit.Stretch(description.rectTransform, 16, 64, 16, descriptionBottom);
+                float descriptionBottom = 232;
+                UiKit.Stretch(description.rectTransform, 16, 74, 16, descriptionBottom);
                 description.resizeTextForBestFit = true;
                 description.resizeTextMinSize = 13;
                 description.resizeTextMaxSize = 15;
                 description.verticalOverflow = VerticalWrapMode.Overflow;
-                var artwork = AugmentArtwork.Create(panel.transform, id, 150);
-                UiKit.Place(artwork, new Vector2(.5f, 0), new Vector2(.5f, 0), new Vector2(0, 60), new Vector2(150, 150));
+                var artwork = AugmentArtwork.Create(panel.transform, id, 130);
+                UiKit.Place(artwork, new Vector2(.5f, 0), new Vector2(.5f, 0), new Vector2(0, 96), new Vector2(130, 130));
                 var button = UiKit.Button(panel.transform, "이 증강 선택", 14, Palette.Accent, Color.white, () => controller.ChooseAugment(id, focus));
                 button.name = "ChooseAugment_" + id;
                 UiKit.Place((RectTransform)button.transform, new Vector2(.5f, 0), new Vector2(.5f, 0), new Vector2(0, 14), new Vector2(160, 36));
-                button.interactable = !State.paused && !controller.Store.HasPending(StockRules.Choose);
+                bool pending = controller.Store.HasPending(StockRules.Choose) || controller.Store.HasPending(StockRules.Reroll);
+                button.interactable = !State.paused && !pending;
+                bool rerolled = Portfolio.candidateRerolled?.ElementAtOrDefault(i) == true;
+                var reroll = UiKit.Button(panel.transform, rerolled ? "다시 뽑기 사용 완료" : "다시 뽑기 (1/1)", 13,
+                    Palette.CardBorder, Palette.Text, () => controller.RerollAugment(id));
+                reroll.name = "RerollAugment_" + id;
+                UiKit.Place((RectTransform)reroll.transform, new Vector2(.5f, 0), new Vector2(.5f, 0), new Vector2(0, 56), new Vector2(160, 32));
+                reroll.interactable = !rerolled && !State.paused && !pending;
                 // 증강 후보가 처음 뜰 때 카드가 한 장씩 뒤집히며 공개
-                UiAnim.FlipIn(cell, "augment:" + State.turn + ":" + string.Join(",", choices) + ":" + i, 0.05f + i * 0.1f, 0.28f); // 빠르게 뒤집기(0.55초→0.28초, 카드 간격 0.22초→0.1초)
+                UiAnim.FlipIn(cell, "augment:" + State.turn + ":" + i + ":" + id, 0.05f + i * 0.1f, 0.28f);
             }
         }
         private static Text Label(RectTransform parent, string text, float top, float height, int size = 14)

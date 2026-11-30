@@ -139,7 +139,7 @@ namespace BlackWhale.UI.View
                 case Page.Ability:
                     if (state.stockSystem)
                     {
-                        Message("<b>내 증강</b>\n\n" + string.Join("\n\n", (view?.portfolio?.augments ?? new string[0]).Select(id => "<b>" + StockRules.Name(id) + "</b>\n" + StockRules.Description(id))) + "\n\n증강은 1·4턴 시작에 선택합니다(최대 2개).");
+                        Message("<b>내 증강</b>\n\n" + string.Join("\n\n", (view?.portfolio?.augments ?? new string[0]).Select(id => StockRules.Category(id) + "\n<b>" + StockRules.Name(id) + "</b>\n" + StockRules.Description(id))) + "\n\n증강은 1·4턴 시작에 선택하며, 4턴에 새 증강으로 교체합니다(최대 1개).");
                         break;
                     }
                     var ability = LiveScreenModels.Ability(state, view, abilityDraft, store.HasPending(CommandTypes.SelectAbility), seconds);
@@ -215,14 +215,14 @@ namespace BlackWhale.UI.View
                 rowTransform.anchorMin = new Vector2(0, 1);
                 rowTransform.anchorMax = new Vector2(1, 1);
                 rowTransform.pivot = new Vector2(.5f, 1);
-                float top = 92 + i * 118;
-                rowTransform.offsetMin = new Vector2(24, -top - 100);
+                float top = 92 + i * 158;
+                rowTransform.offsetMin = new Vector2(24, -top - 140);
                 rowTransform.offsetMax = new Vector2(-24, -top);
 
                 var artwork = AugmentArtwork.Create(row.transform, id, 82);
                 UiKit.Place(artwork, new Vector2(0, .5f), new Vector2(0, .5f), new Vector2(12, 0), new Vector2(82, 82));
                 var detail = UiKit.Label(row.transform,
-                    "<size=18><b>" + StockRules.Name(id) + "</b></size>\n" + StockRules.Description(id),
+                    StockRules.Category(id) + "\n<size=18><b>" + StockRules.Name(id) + "</b></size>\n" + StockRules.Description(id),
                     14, Palette.Text, TextAnchor.MiddleLeft);
                 UiKit.Stretch(detail.rectTransform, 112, 12, 14, 12);
             }

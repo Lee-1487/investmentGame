@@ -43,6 +43,11 @@ namespace BlackWhale.UI.Dev
         private bool connecting, destroyed;
         private string endpoint;
         private BotDifficulty botDifficulty = BotDifficulty.Normal;
+        private GuidedTutorial tutorial;
+        private Button tutorialButton;
+        private RectTransform connectionCard;
+        private Button augmentLabButton;
+        private AugmentLabPanel augmentLab;
 
         // The story is shown before any room connection is created.
         private const float PrologueCutSeconds = 2.6f;
@@ -95,6 +100,50 @@ namespace BlackWhale.UI.Dev
             canvasRoot = (RectTransform)go.transform;
             BuildConnectionScreen();
             BuildPrologueScreen();
+            tutorialButton = UiKit.Button(connectionCard, "튜토리얼", 15, Palette.AccentSoft, Palette.Accent, OpenTutorial);
+            tutorialButton.name = "OpenTutorial";
+            UiKit.Place((RectTransform)tutorialButton.transform, new Vector2(.25f, 0), new Vector2(.25f, 0), new Vector2(0, 24), new Vector2(200, 42));
+            augmentLabButton = UiKit.Button(connectionCard, "증강 실험실", 15, Palette.AccentSoft, Palette.Accent, OpenAugmentLab);
+            augmentLabButton.name = "OpenAugmentLab";
+            UiKit.Place((RectTransform)augmentLabButton.transform, new Vector2(.75f, 0), new Vector2(.75f, 0), new Vector2(0, 24), new Vector2(200, 42));
+        }
+
+        private void OpenTutorial()
+        {
+            if (connecting || session != null || tutorial != null) return;
+            bool showConnection = connectionPanel.gameObject.activeSelf;
+            bool showPrologue = prologueRoot.gameObject.activeSelf;
+            connectionPanel.gameObject.SetActive(false); prologueRoot.gameObject.SetActive(false);
+            tutorialButton.gameObject.SetActive(false);
+            TrackTutorial(GuidedTutorial.StartTutorial(canvasRoot, () => {
+                tutorial = null;
+                if (destroyed) return;
+                connectionPanel.gameObject.SetActive(showConnection); prologueRoot.gameObject.SetActive(showPrologue);
+                tutorialButton.gameObject.SetActive(true); tutorialButton.transform.SetAsLastSibling();
+            }));
+        }
+        private void TrackTutorial(GuidedTutorial replacement)
+        {
+            tutorial = replacement; tutorial.Restarted += TrackTutorial;
+        }
+
+        private void OpenAugmentLab()
+        {
+            if (connecting || session != null || tutorial != null || augmentLab != null) return;
+            connectionPanel.gameObject.SetActive(false);
+            augmentLab = AugmentLabPanel.Create(canvasRoot,
+                onClose: () => { augmentLab = null; if (!destroyed) connectionPanel.gameObject.SetActive(true); },
+                onStartPractice: id => {
+                    augmentLab?.Close(); augmentLab = null;
+                    if (!destroyed) OpenAugmentPractice(id);
+                });
+        }
+
+        private void OpenAugmentPractice(string augmentId)
+        {
+            connectionPanel.gameObject.SetActive(false);
+            AugmentPracticeRound.Start(canvasRoot, augmentId,
+                () => { if (!destroyed) connectionPanel.gameObject.SetActive(true); });
         }
 
         /// <summary>
@@ -232,6 +281,7 @@ namespace BlackWhale.UI.Dev
             var glow = UiKit.Panel(frame.transform, "ConnectionGlow", Palette.Screen, rounded: true);
             UiKit.Stretch(glow.rectTransform, 2, 2, 2, 2);
             var card = UiKit.Panel(connectionPanel, "ConnectionCard", Color.clear).rectTransform; // 내용 배치용(투명)
+            connectionCard = card;
             UiKit.Place(card, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(640, 650));
             Label(card, "BLACK WHALE", 30, -26, 50, Palette.Accent);
             normalTab = UiKit.Button(card, "일반 플레이", 15, Palette.Accent, Color.white, () => SelectMode(false));
@@ -437,6 +487,15 @@ namespace BlackWhale.UI.Dev
 
         private void Update()
         {
+            if (tutorial != null) return;
+            if (augmentLab != null) return;
+            if (tutorialButton != null) {
+                bool showButtons = session == null && !connecting && connectionPanel.gameObject.activeSelf;
+                tutorialButton.gameObject.SetActive(showButtons);
+                augmentLabButton?.gameObject.SetActive(showButtons);
+                tutorialButton.transform.SetAsLastSibling();
+                augmentLabButton?.transform.SetAsLastSibling();
+            }
             // After the title click, cuts advance automatically. Clicking still
             // advances immediately so the player controls the reading pace.
             // Mouse clicks are handled by ClickRelay; keyboard input is handled here.
@@ -474,7 +533,7 @@ namespace BlackWhale.UI.Dev
             session = null; lobby = null;
         }
 
-        private void OnDestroy() { destroyed = true; Teardown(); }
+        private void OnDestroy() { destroyed = true; tutorial?.Close(); augmentLab?.Close(); Teardown(); }
 
         private static string HostAddresses()
         {

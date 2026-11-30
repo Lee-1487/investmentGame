@@ -69,7 +69,7 @@ namespace BlackWhale.Flow
         }
         private IStockMarketSystem Stock => market as IStockMarketSystem;
         private bool StockMode => Stock?.StockEnabled == true;
-        private static bool IsStockCommand(string type) => type == StockRules.Position || type == StockRules.Trade || type == StockRules.Pass || type == StockRules.Choose || type == StockRules.Priority;
+        private static bool IsStockCommand(string type) => type == StockRules.Position || type == StockRules.Trade || type == StockRules.Pass || type == StockRules.Choose || type == StockRules.Reroll || type == StockRules.Priority;
         // 증강 선택은 각자 자기 것을 고른다. 교환은 정보 탐색부터 적용.
         private bool SwapActive => StockMode && phase != StockRules.AugmentPhase && market is ISwapMarket swap && swap.SwapActive;
         private string Account(string player) => SwapActive ? ((ISwapMarket)market).SwapAccount(player) : player;
@@ -101,13 +101,21 @@ namespace BlackWhale.Flow
                 if (!adjusted.Success) return CommandResult.Fail(command, adjusted.ErrorCode);
                 PublishState(); SendAllViews(); return Success(command);
             }
+            if (command.type == StockRules.Reroll)
+            {
+                if (phase != StockRules.AugmentPhase) return CommandResult.Fail(command, "WRONG_PHASE");
+                if (command.payload == null) return CommandResult.Fail(command, "INVALID_REQUEST");
+                var result = Stock.RerollAugment(Context(player, command.requestId), command.payload.augmentId);
+                if (!result.Success) return CommandResult.Fail(command, result.ErrorCode);
+                PublishState(); SendView(player); return Success(command);
+            }
             if (command.type == StockRules.Choose)
             {
                 if (phase != StockRules.AugmentPhase) return CommandResult.Fail(command, "WRONG_PHASE");
                 if (command.payload == null) return CommandResult.Fail(command, "INVALID_REQUEST");
                 var result = Stock.ChooseAugment(Context(player, command.requestId), command.payload.augmentId, command.payload.companyId);
                 if (!result.Success) return CommandResult.Fail(command, result.ErrorCode);
-                WindowInfo.GrantAnalystCoins(Context(), player); PublishState();
+                PublishState();
                 if (Stock.AllAugmentsChosen) { Enter(Protocol.Info, now, settings.InfoSeconds); SendAllViews(); } else SendView(player);
                 return Success(command);
             }

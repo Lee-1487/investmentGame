@@ -59,12 +59,6 @@ namespace BlackWhale.Rules.Information
                 state.RandomPrepared = true;
             }
         }
-        public void GrantAnalystCoins(RequestContext c, string player)
-        {
-            lock (gate)
-                if (source is IStockMarketSystem stock && stock.StockEnabled && stock.GetPortfolio(player).augments?.Contains("ANALYST") == true)
-                    rooms[c.RoomId].Service.RewardCoins(player, c.Turn, "augment-analyst", 2);
-        }
         public RuleResult BuyRandomDays(RequestContext c, string company, int count = 1)
         {
             lock (gate) return WindowRequest(c, "random-buy|" + company + "|" + count, () =>

@@ -28,6 +28,194 @@ namespace BlackWhale.UI.Tests
     public class NetworkGameUiTests
     {
         [UnityTest]
+        public IEnumerator PreRoomTutorialGuidesRealRoundWithPointedControls()
+        {
+            var ui = Create("Guided tutorial entry");
+            try
+            {
+                yield return null; yield return null;
+                Assert.IsFalse(ui.GetComponentsInChildren<Button>().Any(b => b.name == "OpenTutorial"), "tutorial button is hidden during prologue");
+                typeof(DevTabletBootstrap).GetMethod("FinishPrologue", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(ui, null);
+                yield return null;
+                var canvas = ui.GetComponentInChildren<Canvas>();
+                var entry = ui.GetComponentsInChildren<Button>().Single(b => b.name == "OpenTutorial");
+                Assert.AreEqual("ConnectionCard", entry.transform.parent.name, "tutorial button is inside the connection card");
+                var labEntry = ui.GetComponentsInChildren<Button>().Single(b => b.name == "OpenAugmentLab");
+                Assert.AreEqual("ConnectionCard", labEntry.transform.parent.name, "augment lab button is inside the connection card");
+                Assert.IsNotNull(entry, "tutorial is available before creating a room");
+                Assert.IsNull(ui.GetComponentInChildren<NetworkSession>(), "no network room exists at the entry screen");
+                entry.onClick.Invoke();
+                yield return null;
+                var tutorial = ui.GetComponentInChildren<GuidedTutorial>();
+                Assert.IsNotNull(tutorial);
+                Assert.AreEqual(1, tutorial.Room.Snapshot().turn);
+                Assert.IsFalse(tutorial.Room.Snapshot().developerMode);
+                Assert.IsNotNull(tutorial.GetComponentInChildren<TabletView>(), "uses the actual game view");
+                while (tutorial.Step < 25)
+                {
+                    int step = tutorial.Step;
+                    yield return new WaitForSecondsRealtime(.55f);
+                    if (tutorial.Step != step) continue;
+                    var target = tutorial.Coach.Target;
+                    Assert.IsNotNull(target, "real target is present at lesson " + step);
+                    var next = tutorial.GetComponentsInChildren<Button>().Single(b => b.name == "TutorialNext");
+                    if (step == 5 || step == 9 || step == 16 || step == 23)
+                    {
+                        if (step == 23) yield return new WaitForSecondsRealtime(5.2f);
+                        Canvas.ForceUpdateCanvases();
+                        CapturePlanningScreen(canvas, "guided-tutorial-" + step);
+                    }
+                    var speech = tutorial.GetComponentsInChildren<RectTransform>().Single(t => t.name == "TutorialSpeechBubble");
+                    var corners = new Vector3[4]; speech.GetWorldCorners(corners);
+                    foreach (var corner in corners) {
+                        var pixel = RectTransformUtility.WorldToScreenPoint(null, corner);
+                        Assert.That(pixel.x, Is.InRange(-1f, Screen.width + 1f), "bubble remains horizontally on screen at " + step);
+                        Assert.That(pixel.y, Is.InRange(-1f, Screen.height + 1f), "bubble remains vertically on screen at " + step);
+                    }
+                    if (next.interactable) next.onClick.Invoke();
+                    else if (step == 17 || step == 20)
+                    {
+                        float deadline = Time.realtimeSinceStartup + 20;
+                        while (tutorial.Step == step && Time.realtimeSinceStartup < deadline) yield return null;
+                        Assert.AreNotEqual(step, tutorial.Step, "actual market days advance in timed lesson " + step);
+                    }
+                    else
+                    {
+                        var button = target.GetComponent<Button>();
+                        Assert.IsNotNull(button, "highlight points to the real action button at " + step);
+                        Assert.IsTrue(button.interactable, "real action is allowed at " + step);
+                        var pointer = new PointerEventData(EventSystem.current) { position = RectTransformUtility.WorldToScreenPoint(null, target.TransformPoint(target.rect.center)) };
+                        var hits = new List<RaycastResult>(); EventSystem.current.RaycastAll(pointer, hits);
+                        Assert.IsTrue(hits.Count > 0 && (hits[0].gameObject.transform == target || hits[0].gameObject.transform.IsChildOf(target)),
+                            "speech bubble and shading leave the highlighted control clickable at " + step + ": " + (hits.Count > 0 ? hits[0].gameObject.name : "no hit"));
+                        button.onClick.Invoke();
+                        float deadline = Time.realtimeSinceStartup + 3;
+                        while (tutorial.Step == step && Time.realtimeSinceStartup < deadline) yield return null;
+                        Assert.AreNotEqual(step, tutorial.Step, "actual action advances lesson " + step);
+                    }
+                }
+                Assert.AreEqual(Protocol.Ended, tutorial.Room.Snapshot().phase);
+                Assert.IsNotNull(tutorial.Controller.Store.Scoreboard, "actual market settled the round");
+                Assert.IsNull(ui.GetComponentInChildren<NetworkSession>(), "tutorial never opens a network listener");
+                tutorial.GetComponentsInChildren<Button>().Single(b => b.name == "TutorialNext").onClick.Invoke();
+                yield return null;
+                Assert.IsNotNull(ui.GetComponentsInChildren<Button>().Single(b => b.name == "OpenTutorial"));
+                Assert.IsNull(ui.GetComponentInChildren<GuidedTutorial>());
+                ui.GetComponentsInChildren<Button>().Single(b => b.name == "OpenTutorial").onClick.Invoke();
+                yield return null;
+                Assert.AreEqual(0, ui.GetComponentInChildren<GuidedTutorial>().Step, "reopening creates a fresh real round");
+                var old = ui.GetComponentInChildren<GuidedTutorial>();
+                old.GetComponentsInChildren<Button>().Single(b => b.name == "TutorialRestart").onClick.Invoke();
+                yield return null;
+                var fresh = ui.GetComponentInChildren<GuidedTutorial>();
+                Assert.IsNotNull(fresh); Assert.AreNotSame(old, fresh); Assert.AreEqual(0, fresh.Step);
+                Assert.AreEqual(StockRules.AugmentPhase, fresh.Room.Snapshot().phase);
+                fresh.GetComponentsInChildren<Button>().Single(b => b.name == "CloseTutorial").onClick.Invoke();
+                yield return null;
+                Assert.IsNotNull(ui.GetComponentsInChildren<Button>().Single(b => b.name == "OpenTutorial"));
+            }
+            finally { UnityEngine.Object.DestroyImmediate(ui.gameObject); }
+        }
+        [UnityTest]
+        public IEnumerator AugmentLab_DisplaysEditsAndLaunchesFullPracticeRound()
+        {
+            var ui = Create("Augment lab entry");
+            try
+            {
+                yield return null; yield return null;
+                typeof(DevTabletBootstrap).GetMethod("FinishPrologue", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(ui, null);
+                yield return null;
+                ui.GetComponentsInChildren<Button>().Single(b => b.name == "OpenAugmentLab").onClick.Invoke();
+                yield return null;
+                var lab = ui.GetComponentInChildren<AugmentLabPanel>();
+                Assert.IsNotNull(lab, "augment lab opens from connection card");
+                Assert.IsNotNull(lab.GetComponentInChildren<RectMask2D>(), "augment list uses RectMask2D so rows are visible");
+                Assert.IsNull(lab.GetComponentInChildren<Mask>(), "augment list must not use zero-alpha Mask");
+                var rows = lab.GetComponentsInChildren<Button>().Where(b => b.name.StartsWith("AugmentRow_", StringComparison.Ordinal)).ToArray();
+                Assert.AreEqual(StockRules.Augments.Length, rows.Length);
+                Assert.IsTrue(rows.All(r => ((RectTransform)r.transform).rect.height > 0f), "all augment rows have positive height");
+                Assert.IsNotNull(lab.GetComponentsInChildren<RectTransform>().Single(t => t.name == "AugmentEffectBox"));
+
+                lab.GetComponentsInChildren<Button>().Single(b => b.name == "AugmentRow_SPACE_PIONEER").onClick.Invoke();
+                yield return null;
+                lab.GetComponentsInChildren<Button>().Single(b => b.name == "TabEdit").onClick.Invoke();
+                yield return null;
+                var inputs = lab.GetComponentsInChildren<InputField>();
+                inputs[1].text = "테스트 우주 개척자";
+                lab.GetComponentsInChildren<Button>().Single(b => b.name == "SaveAugmentEdit").onClick.Invoke();
+                yield return null;
+                Assert.AreEqual("테스트 우주 개척자", StockRules.Name("SPACE_PIONEER"));
+                lab.GetComponentsInChildren<Button>().Single(b => b.name == "TabEdit").onClick.Invoke();
+                yield return null;
+                lab.GetComponentsInChildren<Button>().Single(b => b.name == "ResetAugmentEdit").onClick.Invoke();
+                yield return null;
+                Assert.AreEqual("우주 개척자", StockRules.Name("SPACE_PIONEER"));
+
+                lab.GetComponentsInChildren<Button>().Single(b => b.name == "TabDetail").onClick.Invoke();
+                yield return null;
+                lab.GetComponentsInChildren<Button>().Single(b => b.name == "StartAugmentPractice").onClick.Invoke();
+                yield return null;
+                var practice = ui.GetComponentInChildren<AugmentPracticeRound>();
+                Assert.IsNotNull(practice, "practice round launches for selected augment");
+                Assert.IsNotNull(practice.GetComponentInChildren<TabletView>(), "uses the real game view");
+                practice.GetComponentsInChildren<Button>().Single(b => b.name == "ClosePracticeRound").onClick.Invoke();
+                yield return null;
+                Assert.IsNotNull(ui.GetComponentsInChildren<Button>().Single(b => b.name == "OpenAugmentLab"));
+            }
+            finally
+            {
+                StockRules.ClearOverrides("SPACE_PIONEER");
+                AugmentArtwork.ClearImageOverride("SPACE_PIONEER");
+                UnityEngine.Object.DestroyImmediate(ui.gameObject);
+            }
+        }
+        [UnityTest]
+        public IEnumerator AugmentCategoriesAndIndividualRerollsFollowServerState()
+        {
+            var client = new PlanningClient(); var controller = new GameClientController(client);
+            var canvas = new GameObject("Augment choice UI", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
+            canvas.GetComponent<Canvas>().renderMode = RenderMode.ScreenSpaceOverlay;
+            canvas.GetComponent<CanvasScaler>().uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            canvas.GetComponent<CanvasScaler>().referenceResolution = new Vector2(1280, 720);
+            try
+            {
+                client.Receive(new ServerMessage { type = "WELCOME", session = new Session { playerId = "P1" } });
+                var state = new PublicState { turn = 1, stockSystem = true, phase = StockRules.AugmentPhase, phaseEndsAtServerSeconds = 20 };
+                var portfolio = new PortfolioState { augments = Array.Empty<string>(), candidates = new[] { "CONCENTRATION", "LONG_TERM", "DOWNTURN_EXPLORER" }, candidateRerolled = new bool[3] };
+                var view = new PlayerView { turn = 1, phase = StockRules.AugmentPhase, recipientPlayerId = "P1", portfolio = portfolio };
+                client.Receive(new ServerMessage { type = "PUBLIC_STATE", state = state });
+                client.Receive(new ServerMessage { type = "PLAYER_VIEW", playerView = view });
+                var root = UiKit.Rect(canvas.transform, "AugmentChoice"); UiKit.Stretch(root, 230, 80, 230, 40);
+                var page = new StockSystemPage(root, controller); page.Build();
+                yield return null; Canvas.ForceUpdateCanvases();
+                Assert.AreEqual(3, root.GetComponentsInChildren<Button>().Count(b => b.name.StartsWith("RerollAugment_")));
+                foreach (string category in new[] { "(위험)", "(장기)", "(분산)" })
+                    Assert.IsTrue(root.GetComponentsInChildren<Text>().Any(t => t.text == category), "category is displayed above each card");
+                root.GetComponentsInChildren<Button>().Single(b => b.name == "RerollAugment_CONCENTRATION").onClick.Invoke();
+                Assert.AreEqual(StockRules.Reroll, client.Sent.Last().type);
+                Assert.AreEqual("CONCENTRATION", client.Sent.Last().payload.augmentId);
+                int sent = client.Sent.Count;
+                controller.ChooseAugment("LONG_TERM"); controller.RerollAugment("LONG_TERM");
+                Assert.AreEqual(sent, client.Sent.Count, "selection waits for the pending reroll result");
+                var request = client.Sent.Last();
+                portfolio.candidates[0] = "BIO_RESEARCH"; portfolio.candidateRerolled[0] = true;
+                client.Receive(new ServerMessage { type = "PLAYER_VIEW", playerView = view });
+                client.Receive(new ServerMessage { type = "COMMAND_RESULT", response = new CommandResult {
+                    type = StockRules.Reroll + "_RESULT", requestId = request.requestId, turn = 1, success = true } });
+                UiKit.Clear(root); page.Build();
+                Assert.IsFalse(root.GetComponentsInChildren<Button>().Single(b => b.name == "RerollAugment_BIO_RESEARCH").interactable);
+                Assert.IsTrue(root.GetComponentsInChildren<Button>().Single(b => b.name == "RerollAugment_LONG_TERM").interactable);
+                Assert.AreEqual(20, state.phaseEndsAtServerSeconds);
+                yield return new WaitForSecondsRealtime(0.9f); Canvas.ForceUpdateCanvases();
+                CapturePlanningScreen(canvas.GetComponent<Canvas>(), "augment-categories-and-individual-rerolls");
+                root.GetComponentsInChildren<Button>().Single(b => b.name == "ChooseAugment_DOWNTURN_EXPLORER").onClick.Invoke();
+                Assert.AreEqual(StockRules.Choose, client.Sent.Last().type);
+                Assert.AreEqual("DOWNTURN_EXPLORER", client.Sent.Last().payload.augmentId);
+            }
+            finally { controller.Dispose(); UnityEngine.Object.DestroyImmediate(canvas); }
+        }
+
+        [UnityTest]
         public IEnumerator BotReadyDropdownsBuildWithInactiveTemplatesAndOpenOptions()
         {
             var client = new PlanningClient(); var controller = new GameClientController(client);
@@ -90,7 +278,7 @@ namespace BlackWhale.UI.Tests
                 var state = new PublicState { turn = 1, phase = Protocol.Investment, totalTurns = 6, stockSystem = true,
                     windowInformation = true, developerMode = true, developerCanGoBack = true, developerRevision = 2,
                     players = new[] { "P1", "P2", "P3", "P4" }.Select(id => new Player { playerId = id, displayName = id,
-                        augments = id == "P2" ? new[] { "BIO_RESEARCH", "HIDDEN_LOSS_CONTROL" } : Array.Empty<string>() }).ToArray(),
+                        augments = id == "P2" ? new[] { "HIDDEN_LOSS_CONTROL" } : Array.Empty<string>() }).ToArray(),
                     shareMarket = UiRules.CompanyIds.Select(id => new CompanyShareState { companyId = id, owners = new ShareOwner[0] }).ToArray() };
                 var view = new PlayerView { turn = 1, phase = Protocol.Investment, recipientPlayerId = "P1", assets = 10000,
                     companies = UiRules.CompanyIds.Select(id => new VisibleCompany { companyId = id, visibleWindows = new VisibleInformationWindow[0] }).ToArray(),
@@ -104,10 +292,11 @@ namespace BlackWhale.UI.Tests
                 ClickPlanning(canvas, "DeveloperTimer"); Assert.AreEqual("DEV_TIMER", client.Sent.Last().type);
                 ClickPlanning(canvas, "DeveloperPrevious"); Assert.AreEqual("DEV_PREVIOUS", client.Sent.Last().type);
                 ClickPlanning(canvas, "DeveloperReset"); Assert.AreEqual("DEV_RESET", client.Sent.Last().type);
-                var icon = canvas.GetComponentsInChildren<ClickRelay>().Single(c => c.name == "RankSlot2");
-                icon.OnPointerClick(new PointerEventData(null));
+                var icon = canvas.GetComponentsInChildren<HoverRelay>().Single(c => c.name == "RankSlot2");
+                icon.OnPointerEnter(new PointerEventData(null));
                 string popup = string.Join("\n", canvas.GetComponentsInChildren<Text>().Select(t => t.text));
-                StringAssert.Contains(StockRules.Name("BIO_RESEARCH"), popup);
+                StringAssert.Contains("(분산)", popup);
+                StringAssert.Contains("보유 증강 (1/1)", popup);
                 StringAssert.Contains("HIDDEN 손실 제어", popup);
                 StringAssert.Contains(StockRules.Description("HIDDEN_LOSS_CONTROL"), popup);
             }
@@ -245,7 +434,7 @@ namespace BlackWhale.UI.Tests
                 CapturePlanningScreen(canvas.GetComponent<Canvas>(), "stock-system-second-round");
                 state.phase = StockRules.AugmentPhase; state.turn = 4; state.phaseEndsAtServerSeconds = 20;
                 view.turn = 4; view.phase = StockRules.AugmentPhase; portfolio.augmentChosen = false;
-                portfolio.candidates = new[] { "CONCENTRATION", "DIVERSIFY", "ANALYST" };
+                portfolio.candidates = new[] { "CONCENTRATION", "DIVERSIFY", "DOWNTURN_EXPLORER" };
                 client.Receive(new ServerMessage { type = "PUBLIC_STATE", state = state }); client.Receive(new ServerMessage { type = "PLAYER_VIEW", playerView = view });
                 yield return null; Canvas.ForceUpdateCanvases();
                 Assert.AreEqual(3, canvas.GetComponentsInChildren<Button>().Count(b => b.name.StartsWith("ChooseAugment_")));

@@ -9,6 +9,10 @@ namespace BlackWhale.UI.Presentation
         {
             switch (errorCode)
             {
+                case "INVALID_AUGMENT": return "현재 제시된 증강을 선택하세요.";
+                case "AUGMENT_ALREADY_CHOSEN": return "이미 증강 선택을 완료했습니다.";
+                case "AUGMENT_ALREADY_REROLLED": return "이 후보의 다시 뽑기는 이미 사용했습니다.";
+                case "NO_AUGMENT_CANDIDATES": return "새로 뽑을 증강 후보가 없습니다.";
                 case "DRAFT_SHARE_LIMIT": return "한 차례에는 새로 매수하는 수량을 합쳐 최대 15주까지 투자할 수 있습니다.";
                 case "INVALID_LOBBY_SETTINGS": return "코인은 0~999개, 정보 범위는 0~25일, 일차당 시간은 1~60초로 입력하세요. 공개 일수는 범위 안의 날짜 수 이하여야 합니다.";
                 case "SHARE_LIMIT": return "증강으로 정해진 해당 기업의 개인 보유 한도를 초과했습니다.";

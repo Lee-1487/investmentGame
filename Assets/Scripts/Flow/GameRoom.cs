@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -511,8 +511,6 @@ namespace BlackWhale.Flow
                 publicPickEnd = publicPickIndex < 4 ? now + settings.PublicInformationPickSeconds : 0;
             }
             completed.Clear();
-            if (StockMode && next == Protocol.Info)
-                foreach (var member in members) WindowInfo.GrantAnalystCoins(Context(), member.Id);
             CaptureDeveloperPhase(duration);
             PublishState();
         }

@@ -88,7 +88,6 @@ namespace BlackWhale.Shared
         void ConfigureRoom(string roomId, LobbySettings settings);
         void PrepareRandomInformation(RequestContext context);
         RuleResult BuyRandomDays(RequestContext context, string companyId, int count = 1);
-        void GrantAnalystCoins(RequestContext context, string playerId);
         RuleResult RevealPublicDays(RequestContext context, string companyId, int[] days, bool automatic);
         RuleResult RevealWindow(RequestContext context, string companyId, int startDay, bool automatic);
         RuleResult BuyWindow(RequestContext context, string companyId, int startDay, int endDay = 0);

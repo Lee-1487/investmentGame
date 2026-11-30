@@ -94,7 +94,6 @@ namespace BlackWhale.Rules.Information
                     ? (context.Turn >= InformationConstants.LateGrantStartsAtTurn ? options.lateTurnCoins : options.earlyTurnCoins) : (int?)null;
                 room.Service.GrantTurnCoins(context.Turn, playerIds, UsesWindowInformation, grant);
                 room.CurrentTurn = context.Turn;
-                if (RandomInformation) foreach (string id in playerIds) GrantAnalystCoins(context, id);
             }
         }
 
