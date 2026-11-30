@@ -1,7 +1,7 @@
 // 태블릿형 게임 화면(REQ-018). 배치는 팀 스케치 기준:
 //  - 위 가장자리: 없음(아이템이 기획에서 빠져 상점 열기를 제거)
 //  - 왼쪽 가장자리: 매수 창으로 넘김 / 오른쪽 가장자리: 정보 구매 창으로 넘김
-//  - 아래 가장자리: 없음(아이템이 기획에서 빠져 보유 아이템 창 열기를 제거)
+//  - 튜토리얼은 방 생성 전 화면에서 실행
 //  - 상단 중앙: 전광판 주요 알림(5초 표시 후 사라짐)
 //  - 왼쪽 열: 1~4등 칸. 마우스를 올리면 그 플레이어의 이번 턴 수익률·누적 손익·추이(주변 암전)
 //  - 상단 오른쪽: 남은 시간 / 오른쪽: 완료 버튼 / 오른쪽 아래: 내 능력 상태 카드
@@ -32,6 +32,8 @@ namespace BlackWhale.UI.View
 
         public RectTransform Root { get; private set; }
         public RectTransform ScreenRect { get; private set; }
+        public Func<float> TimeSource;
+        private float UiTime => TimeSource?.Invoke() ?? Time.realtimeSinceStartup;
 
         // 페이지
         private RectTransform _pager;
@@ -135,12 +137,13 @@ namespace BlackWhale.UI.View
         private int _lastBoardTurn = -1;
         private string _lastSelector = "";
 
-        public static TabletView Create(RectTransform parent, GameClientController controller, LobbyActions lobby = null)
+        public static TabletView Create(RectTransform parent, GameClientController controller, LobbyActions lobby = null, Func<float> timeSource = null)
         {
             var root = UiKit.Rect(parent, "TabletView");
             UiKit.Stretch(root);
             var view = root.gameObject.AddComponent<TabletView>();
             view._lobby = lobby;
+            view.TimeSource = timeSource;
             view.Init(root, controller);
             return view;
         }
@@ -347,8 +350,8 @@ namespace BlackWhale.UI.View
 
             _investmentPage = new InvestmentPage(invest, _c, _lobby);
             // 기업 선택 차례의 서버 마감으로 남은 시간을 표시한다. 진행 판정은 서버.
-            _investmentPage.RemainingSeconds = () => _clock.RemainingSeconds(Store.Public, Time.realtimeSinceStartup);
-            _investmentPage.RemainingExact = () => _clock.RemainingExact(Store.Public, Time.realtimeSinceStartup);
+            _investmentPage.RemainingSeconds = () => _clock.RemainingSeconds(Store.Public, UiTime);
+            _investmentPage.RemainingExact = () => _clock.RemainingExact(Store.Public, UiTime);
             _infoPage = new InfoPurchasePage(info, _c, ScreenRect);
             // 진입·청산(매매) 화면에서 확대했으면, 축소할 때 다시 매매 화면으로 돌아간다.
             _investmentPage.OpenStockPlan = id => { _zoomFromTrade = true; ShowPage(1); _infoPage.OpenCompany(id); };
@@ -574,7 +577,7 @@ namespace BlackWhale.UI.View
                 if (key != _clockKey)
                 {
                     _clockKey = key;
-                    _clock.Sync(s.serverElapsedSeconds, Time.realtimeSinceStartup);
+                    _clock.Sync(s.serverElapsedSeconds, UiTime);
                 }
             }
             DetectNotifications();
@@ -882,7 +885,7 @@ namespace BlackWhale.UI.View
             if (s != null && !s.paused && s.phaseEndsAtServerSeconds > 0
                 && s.phase != Protocol.Lobby && s.phase != Protocol.Ended && s.phase != Protocol.Reveal && s.phase != Protocol.Result)
             {
-                double remain = s.phaseEndsAtServerSeconds - _clock.EstimatedServerSeconds(Time.realtimeSinceStartup);
+                double remain = s.phaseEndsAtServerSeconds - _clock.EstimatedServerSeconds(UiTime);
                 if (remain > 0 && remain <= 10) level = 0.45f + 0.55f * (float)(1 - remain / 10);
             }
             _urgency.SetLevel(level);
@@ -918,13 +921,13 @@ namespace BlackWhale.UI.View
 
             if (s.paused)
             {
-                _timerText.text = "<size=11>일시정지</size>\n<size=28><b>" + DisplayFormat.Clock(_clock.RemainingSeconds(s, Time.realtimeSinceStartup)) + "</b></size>";
+                _timerText.text = "<size=11>일시정지</size>\n<size=28><b>" + DisplayFormat.Clock(_clock.RemainingSeconds(s, UiTime)) + "</b></size>";
                 _timerText.color = Palette.Text;
                 UiKit.SetButton(_doneButton, "일시정지 중", false, Palette.Disabled, Palette.DisabledText);
                 return;
             }
 
-            int remain = _clock.RemainingSeconds(s, Time.realtimeSinceStartup);
+            int remain = _clock.RemainingSeconds(s, UiTime);
             string what = s.publicSelectionActive ? "공용 공개 " + (s.publicSelectionIndex + 1) + "/4 · " + s.publicSelectionPlayerId
                 : s.phase == Protocol.Selection
                 ? (string.IsNullOrEmpty(s.currentPlayerId) ? "선택" : s.currentPlayerId + " 차례")
@@ -965,7 +968,7 @@ namespace BlackWhale.UI.View
             if (!can && s.phase == DrawRules.Phase && !done) label = "그림 제출 시 진행";
             if (!can && s.phase == DrawRules.VotePhase && !done) label = "투표 시 진행";
             if (s.developerMode && can) label = s.stockSystem && s.phase == Protocol.Investment ? "확인 · 다음 일차" : "확인 · 다음 단계";
-            _doneButton.name = developer ? "DeveloperNext" : s.stockSystem && s.phase == Protocol.Investment ? "LiveTradingStatus" : "Button";
+            _doneButton.name = developer ? "DeveloperNext" : s.stockSystem && s.phase == Protocol.Investment ? "LiveTradingStatus" : "PhaseComplete";
             UiKit.SetButton(_doneButton, label, can, can ? Palette.Accent : Palette.Disabled, can ? Color.white : Palette.DisabledText);
         }
 
@@ -974,7 +977,7 @@ namespace BlackWhale.UI.View
         {
             if (_timerBar == null || s == null) return;
             string key = s.turn + "|" + s.phase + "|" + s.selectionIndex + "|" + s.publicSelectionIndex + "|" + s.developerRevision;
-            float left = (float)_clock.RemainingExact(s, Time.realtimeSinceStartup);
+            float left = (float)_clock.RemainingExact(s, UiTime);
             if (key != _timerKey) { _timerKey = key; _timerMax = 0f; }
             _timerMax = Mathf.Max(_timerMax, left);
             float f = _timerMax > 0f ? Mathf.Clamp01(left / _timerMax) : 0f;
@@ -984,11 +987,11 @@ namespace BlackWhale.UI.View
         private void RefreshAugmentList(PortfolioState portfolio)
         {
             string[] augments = portfolio?.augments ?? new string[0];
-            string key = string.Join(",", augments) + "|" + string.Join(";", (portfolio?.holdings ?? new PortfolioHolding[0]).Select(h =>
+            string key = string.Join(",", augments) + "|" + portfolio?.downturnEntries + "|" + string.Join(";", (portfolio?.holdings ?? new PortfolioHolding[0]).Select(h =>
                 h.companyId + ":" + h.buyDays + ":" + h.heldDays + ":" + h.steadyBuyReady + ":" + h.holdToEndReady + ":" + h.estimatedAugmentBonus));
             if (key == _augmentKey) return;
             _augmentKey = key; UiKit.Clear(_augmentList);
-            const float rowHeight = 96f;
+            const float rowHeight = 144f;
             for (int i = 0; i < augments.Length; i++)
             {
                 var row = UiKit.Rect(_augmentList, "Augment_" + augments[i]);
@@ -1004,13 +1007,10 @@ namespace BlackWhale.UI.View
             bool tracked = id == "STEADY_BUY" || id == "HOLD_TO_END";
             if (!tracked)
             {
-                var label = UiKit.Label(row, "- " + StockRules.Name(id) + "\n<size=9>효과 적용 중</size>", 11, Palette.Text, TextAnchor.MiddleLeft);
+                var label = UiKit.Label(row, StockRules.Category(id) + "\n" + StockRules.Name(id) + "\n<size=9>" + (id == "DOWNTURN_EXPLORER" ? "하락 구간 진입 " + (Store.View?.portfolio?.downturnEntries ?? 0) + "회 · 3회마다 전환" : "효과 적용 중") + "</size>", 11, Palette.Text, TextAnchor.MiddleLeft);
                 UiKit.Stretch(label.rectTransform, 2, 4, 2, 4);
                 return;
             }
-
-            var augmentName = UiKit.Label(row, "- " + StockRules.Name(id), 10, Palette.Text, TextAnchor.MiddleLeft, FontStyle.Bold);
-            UiKit.Place(augmentName.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, -2), new Vector2(130, 18));
 
             var targets = active.OrderByDescending(v => v.shares).ThenBy(v => v.companyId).Take(2).ToArray();
             if (targets.Length == 0)
@@ -1018,6 +1018,9 @@ namespace BlackWhale.UI.View
                 BuildEmptyAugmentProgressRow(row, id);
                 return;
             }
+
+            var augmentName = UiKit.Label(row, StockRules.Category(id) + "\n" + StockRules.Name(id), 10, Palette.Text, TextAnchor.MiddleLeft, FontStyle.Bold);
+            UiKit.Place(augmentName.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, -2), new Vector2(130, 32));
 
             // 두 기업을 모두 보여주되, 패널을 넘치지 않도록 기업별 진행 행을 압축한다.
             for (int i = 0; i < targets.Length; i++)
@@ -1032,7 +1035,7 @@ namespace BlackWhale.UI.View
                 const float gaugeSize = 38f;
                 // 첫 번째 기업은 기존 위치를 유지하고, 두 번째 기업부터 한 줄 간격을 둔다.
                 // 빈 상태 게이지 중심(행 중앙에서 10px 위)과 동일한 기준점에서 시작한다.
-                const float firstGaugeCenter = 47f;
+                const float firstGaugeCenter = 61f;
                 float itemTop = firstGaugeCenter - gaugeSize * .5f + i * 58f;
                 item.offsetMin = new Vector2(0, -itemTop - gaugeSize); item.offsetMax = new Vector2(0, -itemTop);
 
@@ -1060,10 +1063,10 @@ namespace BlackWhale.UI.View
 
         private static void BuildEmptyAugmentProgressRow(RectTransform row, string id)
         {
-            var augmentName = UiKit.Label(row, "- " + StockRules.Name(id), 10, Palette.Text, TextAnchor.MiddleLeft, FontStyle.Bold);
-            UiKit.Place(augmentName.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, -2), new Vector2(130, 18));
+            var augmentName = UiKit.Label(row, StockRules.Category(id) + "\n" + StockRules.Name(id), 10, Palette.Text, TextAnchor.MiddleLeft, FontStyle.Bold);
+            UiKit.Place(augmentName.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, -2), new Vector2(130, 32));
             const float gaugeSize = 38f;
-            const float firstItemTop = 28f;
+            const float firstItemTop = 42f;
             var item = UiKit.Rect(row, "CompanyProgress_Empty");
             item.anchorMin = new Vector2(0, 1); item.anchorMax = new Vector2(1, 1); item.pivot = new Vector2(0, 1);
             item.offsetMin = new Vector2(0, -firstItemTop - gaugeSize); item.offsetMax = new Vector2(0, -firstItemTop);
@@ -1221,8 +1224,8 @@ namespace BlackWhale.UI.View
             if (stock)
             {
                 var augments = Store.Public.players?.FirstOrDefault(p => p.playerId == row.PlayerId)?.augments ?? System.Array.Empty<string>();
-                body += "\n\n<b>보유 증강 (" + augments.Length + "/2)</b>\n" + (augments.Length == 0 ? "선택한 증강이 없습니다." :
-                    string.Join("\n\n", augments.Select(id => "<b>" + StockRules.Name(id) + "</b> · " + StockRules.Description(id))));
+                body += "\n\n<b>보유 증강 (" + augments.Length + "/1)</b>\n" + (augments.Length == 0 ? "선택한 증강이 없습니다." :
+                    string.Join("\n\n", augments.Select(id => StockRules.Category(id) + "\n<b>" + StockRules.Name(id) + "</b> · " + StockRules.Description(id))));
             }
             var text = UiKit.Label(popup, title + body, 14, Palette.Text, TextAnchor.UpperLeft);
             UiKit.Stretch(text.rectTransform, 14, 10, 14, stock ? 112 : (r?.returnHistory?.Length > 0 ? 112 : 10));
@@ -1285,7 +1288,7 @@ namespace BlackWhale.UI.View
             UiKit.Stretch(summaryText.rectTransform, 14, 10, 14, 130);
 
             var augmentIds = Store.Public.players?.FirstOrDefault(p => p.playerId == row.PlayerId)?.augments ?? System.Array.Empty<string>();
-            var heading = UiKit.Label(popup, "<b>보유 증강 (" + augmentIds.Length + "/2)</b>", 14, Palette.Text, TextAnchor.UpperLeft);
+            var heading = UiKit.Label(popup, "<b>보유 증강 (" + augmentIds.Length + "/1)</b>", 14, Palette.Text, TextAnchor.UpperLeft);
             UiKit.Place(heading.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(14, -134), new Vector2(300, 24));
 
             for (int i = 0; i < augmentIds.Length; i++)
@@ -1296,15 +1299,15 @@ namespace BlackWhale.UI.View
                 itemTransform.anchorMin = new Vector2(0, 1);
                 itemTransform.anchorMax = new Vector2(1, 1);
                 itemTransform.pivot = new Vector2(.5f, 1);
-                float top = 162 + i * 112;
-                itemTransform.offsetMin = new Vector2(14, -top - 96);
+                float top = 162 + i * 152;
+                itemTransform.offsetMin = new Vector2(14, -top - 136);
                 itemTransform.offsetMax = new Vector2(-14, -top);
 
                 var artwork = AugmentArtwork.Create(item.transform, id, 82);
                 UiKit.Place(artwork, new Vector2(0, .5f), new Vector2(0, .5f), new Vector2(8, 0), new Vector2(82, 82));
                 string progress = AugmentProgressLine(id, row.AugmentProgress);
                 var detail = UiKit.Label(item.transform,
-                    "<b>" + StockRules.Name(id) + "</b>\n" + progress + "\n" + StockRules.Description(id),
+                    StockRules.Category(id) + "\n<b>" + StockRules.Name(id) + "</b>\n" + progress + "\n" + StockRules.Description(id),
                     13, Palette.Text, TextAnchor.MiddleLeft);
                 UiKit.Stretch(detail.rectTransform, 104, 8, 8, 8);
             }

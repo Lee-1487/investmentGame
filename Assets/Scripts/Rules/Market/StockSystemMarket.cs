@@ -22,6 +22,11 @@ namespace BlackWhale.Rules
             public readonly Dictionary<string, int> Streak = InvestmentRules.CompanyIds.ToDictionary(c => c, c => 0);
             public readonly List<string> Augments = new List<string>();
             public string[] Candidates = new string[0];
+            public string[] CandidateDeck = Array.Empty<string>();
+            public bool[] CandidateRerolled = Array.Empty<bool>();
+            public int DownturnEntries;
+            public readonly HashSet<string> EnteredDownturns = new HashSet<string>();
+            public readonly HashSet<string> ConvertedDownturns = new HashSet<string>();
             public bool Chosen = true, PriorityUsed;
             public string Focus;
             public readonly Slot[] Slots = Enumerable.Range(0, StockRules.Slots).Select(i => new Slot()).ToArray();
@@ -33,7 +38,6 @@ namespace BlackWhale.Rules
             public readonly HashSet<string> AugmentSoldCompanies = new HashSet<string>();
             public readonly Dictionary<string, long> RealizedAugmentBonus = InvestmentRules.CompanyIds.ToDictionary(id => id, id => 0L);
             public Interval[] BankPlan = Array.Empty<Interval>();
-            public decimal DepositDays;
             public int Discount, OpportunityTurn, PendingDiscount;
             public int DraftSharesRemaining = StockRules.SharesPerPick;
         }
@@ -43,10 +47,15 @@ namespace BlackWhale.Rules
         private static StockPlayer CopyStockPlayer(StockPlayer original)
         {
             var copy = new StockPlayer { Chosen = original.Chosen, PriorityUsed = original.PriorityUsed, Focus = original.Focus,
-                Candidates = (string[])original.Candidates.Clone(), BankPlan = Copy(original.BankPlan), DepositDays = original.DepositDays,
+                Candidates = (string[])original.Candidates.Clone(), BankPlan = Copy(original.BankPlan),
                 Discount = original.Discount, OpportunityTurn = original.OpportunityTurn, PendingDiscount = original.PendingDiscount,
                 DraftSharesRemaining = original.DraftSharesRemaining };
             copy.Augments.AddRange(original.Augments);
+            copy.CandidateDeck = (string[])original.CandidateDeck.Clone();
+            copy.CandidateRerolled = (bool[])original.CandidateRerolled.Clone();
+            copy.DownturnEntries = original.DownturnEntries;
+            copy.EnteredDownturns.UnionWith(original.EnteredDownturns);
+            copy.ConvertedDownturns.UnionWith(original.ConvertedDownturns);
             foreach (var company in InvestmentRules.CompanyIds) {
                 copy.Shares[company] = original.Shares[company]; copy.Streak[company] = original.Streak[company];
                 copy.Gain[company] = original.Gain[company]; copy.DailyQuantity[company] = (int[])original.DailyQuantity[company].Clone();
@@ -122,9 +131,11 @@ namespace BlackWhale.Rules
                 }
                 p.AugmentSoldCompanies.Clear();
                 p.BankPlan = Array.Empty<Interval>();
-                p.DepositDays = 0;
                 p.DraftSharesRemaining = StockRules.SharesPerPick;
                 p.Chosen = true; p.Candidates = new string[0];
+                p.CandidateDeck = Array.Empty<string>(); p.CandidateRerolled = Array.Empty<bool>();
+                // Counts survive turns while equipped; region keys are only needed within a turn.
+                p.EnteredDownturns.Clear(); p.ConvertedDownturns.Clear();
             }
         }
         public CompanyShareState[] GetShareMarket()
@@ -235,6 +246,7 @@ namespace BlackWhale.Rules
             var state = new PortfolioState { processedDay = ProcessedDay, usedSlots = p.Shares.Values.Sum(), informationDiscount = p.Discount, augmentChosen = p.Chosen,
                 draftSharesRemaining = p.DraftSharesRemaining,
                 priorityUsed = p.PriorityUsed, concentrationCompany = p.Focus, augments = p.Augments.ToArray(), candidates = (string[])p.Candidates.Clone(),
+                candidateRerolled = (bool[])p.CandidateRerolled.Clone(), downturnEntries = p.DownturnEntries,
                 realizedAugmentBonus = p.RealizedAugmentBonus.Values.Sum(),
                 holdings = p.Shares.Select(v => BuildHolding(playerId, p, v.Key)).ToArray(),
                 insights = Array.Empty<StockInsight>() };
@@ -318,9 +330,12 @@ namespace BlackWhale.Rules
                 var p = stockPlayers[id];
                 var random = new Random(unchecked(stockSeed ^ turn * 7919 ^ Array.IndexOf(players, id) * 397));
                 var available = StockRules.Augments.Where(a => !p.Augments.Contains(a)).ToList();
-                p.Candidates = available.OrderBy(a => random.Next()).Take(3).ToArray();
+                var shuffled = available.OrderBy(a => random.Next()).ToArray();
+                p.Candidates = shuffled.Take(3).ToArray();
                 if (LeverageRules.Preview && turn == 1) // [실험] 녹화용: 풀베팅을 맨 앞 후보로(시간 초과 자동 선택도 이것)
                     p.Candidates = new[] { LeverageRules.Id }.Concat(p.Candidates.Where(c => c != LeverageRules.Id)).Take(3).ToArray();
+                p.CandidateDeck = shuffled.Where(a => !p.Candidates.Contains(a)).ToArray();
+                p.CandidateRerolled = new bool[p.Candidates.Length];
                 p.Chosen = false;
             }
         }
@@ -330,7 +345,27 @@ namespace BlackWhale.Rules
             var p = stockPlayers[c.PlayerId];
             if (p.Chosen) return new RuleResult("AUGMENT_ALREADY_CHOSEN");
             if (id == null || !p.Candidates.Contains(id)) return new RuleResult("INVALID_AUGMENT");
+            p.Augments.Clear();
+            p.DownturnEntries = 0; p.EnteredDownturns.Clear(); p.ConvertedDownturns.Clear();
+            p.PriorityUsed = false; p.Focus = null; p.Discount = 0; p.PendingDiscount = 0;
+            foreach (string firm in InvestmentRules.CompanyIds) {
+                ResetAugmentHoldingSession(p, firm); p.RealizedAugmentBonus[firm] = 0;
+            }
             p.Augments.Add(id); p.Chosen = true;
+            return new RuleResult();
+        }
+        public RuleResult RerollAugment(RequestContext c, string id)
+        {
+            string error = CheckContext(c, StockRules.AugmentPhase); if (error != "") return new RuleResult(error);
+            var p = stockPlayers[c.PlayerId];
+            if (p.Chosen) return new RuleResult("AUGMENT_ALREADY_CHOSEN");
+            int slot = id == null ? -1 : Array.IndexOf(p.Candidates, id);
+            if (slot < 0) return new RuleResult("INVALID_AUGMENT");
+            if (p.CandidateRerolled[slot]) return new RuleResult("AUGMENT_ALREADY_REROLLED");
+            if (p.CandidateDeck.Length == 0) return new RuleResult("NO_AUGMENT_CANDIDATES");
+            p.Candidates[slot] = p.CandidateDeck[0];
+            p.CandidateDeck = p.CandidateDeck.Skip(1).ToArray();
+            p.CandidateRerolled[slot] = true;
             return new RuleResult();
         }
         public bool AllAugmentsChosen => players.All(id => stockPlayers[id].Chosen);
@@ -370,8 +405,16 @@ namespace BlackWhale.Rules
                     // Hidden protection changes the holder's daily return, never the shared chart or its prelude.
                     if (day >= 26 && company != "BANK" && p.Augments.Contains("HIDDEN_LOSS_CONTROL"))
                         change *= change < 0 ? .2m : .5m;
-                    if (company == "BANK") p.DepositDays++;
-                    if (company == "BANK" && p.Augments.Contains("CASH_INTEREST")) change += .005m;
+                    if (change < 0 && company != "BANK" && p.Augments.Contains("DOWNTURN_EXPLORER"))
+                    {
+                        // A region is a maximal run of strictly negative daily chart differences.
+                        int start = day;
+                        while (start > 1 && market.ChangeBps(company, start - 1) < market.ChangeBps(company, start - 2)) start--;
+                        string region = company + ":" + start;
+                        if (p.EnteredDownturns.Add(region) && ++p.DownturnEntries % 3 == 0)
+                            p.ConvertedDownturns.Add(region);
+                        if (p.ConvertedDownturns.Contains(region)) change = -change;
+                    }
                     p.Gain[company] += change;
                     if (AddLeverageSlot(entry.Key, company, change)) { leverageHeld = true; leverageChange = change; }
                     p.DailyQuantity[company][day]++;

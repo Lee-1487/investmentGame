@@ -1,11 +1,11 @@
-﻿using System;
+using System;
 
 namespace BlackWhale.Shared
 {
     public static class Protocol
     {
         public const string Version = "prototype-v6-stock";
-        public const string RulesVersion = "rules-v6-random-information-eight-augments";
+        public const string RulesVersion = "rules-v7-classified-augment-rerolls";
         public const string Info = "INFO", Selection = "SELECTION", Investment = "INVESTMENT";
         public const string Reveal = "MARKET_REVEAL", Result = "RESULT", Lobby = "LOBBY", Ended = "ENDED";
         public const string AbilitySelection = "ABILITY_SELECTION", Auction = "AUCTION";

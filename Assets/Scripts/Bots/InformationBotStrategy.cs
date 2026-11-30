@@ -63,8 +63,7 @@ namespace BlackWhale.Bots
         private double BankGain(PlayerView view, int day, int horizon)
         {
             var bank = view.companies?.FirstOrDefault(c => c.companyId == "BANK");
-            double interest = view.portfolio?.augments?.Contains("CASH_INTEREST") == true ? 50 * (horizon - day) : 0;
-            return Forecast(bank, horizon) - Forecast(bank, day) + interest;
+            return Forecast(bank, horizon) - Forecast(bank, day);
         }
         private double StockScore(PlayerView view, PublicState state, string id)
         {
@@ -92,10 +91,10 @@ namespace BlackWhale.Bots
         public string SelectAugment(PlayerView view)
         {
             string[] preference = Policy.Personality == BotPersonality.Adventurous
-                ? new[] { "BIO_RESEARCH", LeverageRules.Id, "SPACE_PIONEER", "CONCENTRATION", "LONG_TERM", "STEADY_BUY", "HOLD_TO_END", "ANALYST", "HIDDEN_LOSS_CONTROL", "DIVERSIFY", "CASH_INTEREST" }
+                ? new[] { "BIO_RESEARCH", LeverageRules.Id, "SPACE_PIONEER", "CONCENTRATION", "LONG_TERM", "STEADY_BUY", "HOLD_TO_END", "ANALYST", "HIDDEN_LOSS_CONTROL", "DIVERSIFY", "DOWNTURN_EXPLORER", "CASH_INTEREST" }
                 : Policy.Personality == BotPersonality.Stable
-                ? new[] { "CASH_INTEREST", "HIDDEN_LOSS_CONTROL", "DIVERSIFY", "LONG_TERM", "STEADY_BUY", "HOLD_TO_END", "ANALYST", "CONCENTRATION", "BIO_RESEARCH", "SPACE_PIONEER", LeverageRules.Id }
-                : new[] { "ANALYST", "DIVERSIFY", "LONG_TERM", "STEADY_BUY", LeverageRules.Id, "HOLD_TO_END", "CONCENTRATION", "HIDDEN_LOSS_CONTROL", "BIO_RESEARCH", "SPACE_PIONEER", "CASH_INTEREST" };
+                ? new[] { "CASH_INTEREST", "HIDDEN_LOSS_CONTROL", "DIVERSIFY", "DOWNTURN_EXPLORER", "LONG_TERM", "STEADY_BUY", "HOLD_TO_END", "ANALYST", "CONCENTRATION", "BIO_RESEARCH", "SPACE_PIONEER", LeverageRules.Id }
+                : new[] { "ANALYST", "DIVERSIFY", "DOWNTURN_EXPLORER", "LONG_TERM", "STEADY_BUY", LeverageRules.Id, "HOLD_TO_END", "CONCENTRATION", "HIDDEN_LOSS_CONTROL", "BIO_RESEARCH", "SPACE_PIONEER", "CASH_INTEREST" };
             if (LeverageRules.Preview && view.portfolio.candidates.Contains(LeverageRules.Id)) return LeverageRules.Id; // 녹화용
             return preference.FirstOrDefault(id => view.portfolio.candidates.Contains(id)) ?? view.portfolio.candidates.FirstOrDefault();
         }

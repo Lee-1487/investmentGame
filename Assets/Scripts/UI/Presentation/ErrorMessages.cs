@@ -9,6 +9,10 @@ namespace BlackWhale.UI.Presentation
         {
             switch (errorCode)
             {
+                case "INVALID_AUGMENT": return "현재 제시된 증강을 선택하세요.";
+                case "AUGMENT_ALREADY_CHOSEN": return "이미 증강 선택을 완료했습니다.";
+                case "AUGMENT_ALREADY_REROLLED": return "이 후보의 다시 뽑기는 이미 사용했습니다.";
+                case "NO_AUGMENT_CANDIDATES": return "새로 뽑을 증강 후보가 없습니다.";
                 case "LEVERAGE_USED": return "레버리지는 게임 전체에서 한 번만 쓸 수 있습니다.";
                 case "LEVERAGE_BANK": return "BANK에는 레버리지를 걸 수 없습니다.";
                 case "LEVERAGE_SWAP": return "교환 턴에는 레버리지를 쓸 수 없습니다.";

@@ -73,6 +73,7 @@ namespace BlackWhale.Tests
             run("hidden-loss-control-day-boundaries-live-and-reserved-settlement", HiddenLossControl);
             run("percentage-point-settlement-at-zero-chart-price", PercentagePointSettlement);
             run("information-then-thirty-live-closes-and-market-reveal", Timeline);
+            run("default-stock-information-phase-is-sixty-seconds", StockInformationMinute);
             run("private-reservations-live-supply-limits-public-fills", PickBudget);
             run("all-companies-random-public-private-purchase-replay-and-exhaustion", CompanyOnlyPublicPicks);
             run("configured-information-range-and-bank-visibility", ConfigurableLobby);
@@ -82,12 +83,20 @@ namespace BlackWhale.Tests
             run("slot-weighted-multicompany-cash-and-settlement-replay", Settlement);
             run("developer-manual-days-timer-checkpoints-and-settlement-rewind", DeveloperMode);
             run("bank-reservations-limit-interest-and-idle-slots-return-to-cash", BankIntervals);
-            run("eight-augment-candidates-and-choice-request-replay", Augments);
+            run("classified-augment-candidates-and-choice-request-replay", Augments);
+            run("individual-rerolls-six-distinct-candidates-replay-deadline-and-checkpoint", Rerolls);
+            run("downturn-regions-reentry-repeated-conversion-carry-and-settlement", DownturnExplorer);
             run("six-turns-augmentation-schedule-reset-timeouts-and-final-ranking", SixTurns);
             run("turn-start-restores-all-stock-supply-and-bank-preserving-assets-and-history", ResetHoldings);
             run("private-analysis-public-portfolio-copy-and-json-integers", Copies);
-            run("eight-augment-effects-information-ledger-and-cumulative-holding-boundaries", Effects);
+            run("classified-augment-effects-information-ledger-and-cumulative-holding-boundaries", Effects);
             return names.ToArray();
+        }
+        public static string[] RunAugments()
+        {
+            Augments(); Rerolls(); DownturnExplorer(); HiddenLossControl(); SixTurns(); Copies(); Effects();
+            return new[] { "augment-candidates-and-request-replay", "individual-rerolls-and-checkpoints", "downturn-explorer-live-and-reserved-settlement",
+                "hidden-loss-control-boundaries", "six-turn-augment-replacement-and-timeouts", "portfolio-copy-isolation", "remaining-augment-effects-and-coin-grants" };
         }
 
         private static void ConfigurableLobby()
@@ -157,11 +166,31 @@ namespace BlackWhale.Tests
             int delta = values[heldDay] - values[zeroDay];
             var profit = market.GetSettlementDetail(1).Single(p => p.playerId == "P1").companyProfits.Single(p => p.companyId == "SPACE");
             Check(profit.returnBps == Math.Max(-10000, delta), "single-day return equals chart delta even when entry chart price is zero");
-            Check(Math.Abs(profit.profit - (decimal)10000 * 10 / 30 * profit.returnBps / 10000) <= 1, "turn capital and allocated slots determine profit without price division");
+            Check(Math.Abs(profit.profit - (decimal)StockRules.InitialAssets * 10 / 30 * profit.returnBps / 10000) <= 1, "turn capital and allocated slots determine profit without price division");
             Check(board.rows.All(p => p.totalAssets >= 0), "final assets retain existing zero floor");
         }
+        private static void StockInformationMinute()
+        {
+            var clock = new TestClock(); var market = MarketService.CreateStockSystem(17);
+            var room = new GameRoom("MINUTE", market, new SharedInformationService(market), clock);
+            int sequence = 0;
+            Func<int, string, CommandPayload, CommandResult> send = (player, type, payload) => room.ProcessCommand("minute" + player,
+                new Command { type = type, requestId = "minute" + (++sequence), turn = room.Snapshot().turn, payload = payload });
+            for (int i = 1; i <= 4; i++) room.Join("minute" + i, "Player " + i);
+            for (int i = 1; i <= 4; i++) Check(send(i, "SET_READY", new CommandPayload { ready = true }).success, "ready for real default game");
+            Check(send(1, "START_GAME", null).success, "start real default game");
+            for (int i = 1; i <= 4; i++) Check(send(i, StockRules.Choose, new CommandPayload { augmentId = market.GetPortfolio("P" + i).candidates[0] }).success, "select initial augment");
+            double deadline = room.Snapshot().phaseEndsAtServerSeconds;
+            Check(room.Snapshot().phase == Protocol.Info && deadline - clock.Seconds == 60, "default server deadline is one minute");
+            clock.Seconds = deadline - .001; room.Tick();
+            Check(room.Snapshot().phase == Protocol.Info, "information remains open before sixty seconds");
+            clock.Seconds = deadline; room.Tick();
+            Check(room.Snapshot().phase == Protocol.Investment, "sixty-second deadline starts live trading");
+        }
+
         private static void Timeline()
         {
+            Check(GameSettings.StockGame.InfoSeconds == 60, "real stock game information phase lasts sixty seconds");
             var h = new Harness(); h.Choose(); h.FinishInfo(); h.Room.DrainMessages();
             double start = h.Clock.Seconds;
             Check(h.Market.ProcessedDay == 0 && !h.Room.DrainMessages().Any(m => m.Message.type == "MARKET_REVEAL"), "market remains hidden until plans are final");
@@ -297,7 +326,7 @@ namespace BlackWhale.Tests
             Check(bank.totalShares == 120 && bank.owners.All(o => o.shares == 0), "all four players automatically deposit thirty shares");
             Check(m.TradeShares(new RequestContext("BANK", 1, Protocol.Selection, "P1"), new[] { new ShareOrder { companyId = "BANK", targetShares = 1 } }).ErrorCode == "AUTOMATIC_BANK", "BANK needs no manual order");
             m.LockPortfolios(); var board = m.SettleTurn(new RequestContext("BANK", 1, Protocol.Reveal));
-            Check(board.rows.All(r => r.totalAssets == 10000 + m.GetWindow(1, "BANK", 30, 1)[0]), "every unused slot earns BANK returns");
+            Check(board.rows.All(r => r.totalAssets == StockRules.InitialAssets * (10000 + m.GetWindow(1, "BANK", 30, 1)[0]) / 10000), "every unused slot earns BANK returns");
         }
         private static void Settlement()
         {
@@ -317,7 +346,7 @@ namespace BlackWhale.Tests
             var board=m.SettleTurn(new RequestContext("S",1,Protocol.Reveal));
             Func<string,int,decimal> price=(id,d)=>10000m+m.GetWindow(1,id,d,1)[0];
             decimal mixed = price("BANK",2) - 10000m + price("AI",5) - price("AI",2) + price("BANK",30) - price("BANK",5);
-            decimal expected = 10000m + mixed / 3m + (price("BANK",30) - 10000m) * 2m / 3m;
+            decimal expected = StockRules.InitialAssets * (10000m + mixed / 3m + (price("BANK",30) - 10000m) * 2m / 3m) / 10000m;
             Check(Math.Abs(board.rows.Single(v=>v.playerId=="P1").totalAssets-expected)<=1, "actual entry/exit and BANK valuation");
             var bankPrices = new[] { 0 }.Concat(m.GetWindow(1, "BANK", 1, 30)).ToArray();
             Check(Enumerable.Range(1, 30).All(d => Math.Abs(bankPrices[d] - bankPrices[d - 1]) <= 600), "BANK base patterns respect configured surge limit");
@@ -363,7 +392,7 @@ namespace BlackWhale.Tests
             Check(h.Room.Snapshot().phase == Protocol.Reveal && h.Market.ProcessedDay == 30, "last confirmation reveals market");
             Check(h.Send(1, "DEV_NEXT").success && h.Room.Snapshot().phase == Protocol.Result, "confirm settlement");
             long assets = h.Market.GetAssets("P1");
-            Check(h.Send(1, "DEV_PREVIOUS").success && h.Market.GetAssets("P1") == 10000, "back from results rolls back settlement exactly");
+            Check(h.Send(1, "DEV_PREVIOUS").success && h.Market.GetAssets("P1") == StockRules.InitialAssets, "back from results rolls back settlement exactly");
             Check(h.Send(1, "DEV_NEXT").success && h.Market.GetAssets("P1") == assets, "settling again never duplicates gains");
             var store = new ClientStateStore();
             store.SetPublicState(new PublicState { turn = 1, phase = Protocol.Result, developerMode = true });
@@ -391,12 +420,12 @@ namespace BlackWhale.Tests
             Check(m.SaveReservations(p4, new[] { bank }).Success && m.SaveReservations(p4, Array.Empty<Investment>()).Success, "removing BANK reservation restores default");
             m.LockPortfolios(); var board = m.SettleTurn(new RequestContext("B", 1, Protocol.Reveal));
             Func<int, decimal> price = d => 10000m + m.GetWindow(1, "BANK", d, 1)[0];
-            decimal expected = 10000m + price(5) - price(2) + price(12) - price(9);
+            decimal expected = StockRules.InitialAssets * (10000m + price(5) - price(2) + price(12) - price(9)) / 10000m;
             Check(Math.Abs(board.rows.Single(v => v.playerId == "P1").totalAssets - expected) <= 1, "BANK interest only accrues within reserved intervals");
-            Check(board.rows.Single(v => v.playerId == "P2").totalAssets == 10000 + m.GetWindow(1, "BANK", 30, 1)[0], "unconfigured BANK preserves full-period return");
+            Check(board.rows.Single(v => v.playerId == "P2").totalAssets == StockRules.InitialAssets * (10000 + m.GetWindow(1, "BANK", 30, 1)[0]) / 10000, "unconfigured BANK preserves full-period return");
             long nextAssets = board.rows.Single(v => v.playerId == "P1").totalAssets;
             decimal stockGain = m.GetWindow(1, "AI", 5, 1)[0] - m.GetWindow(1, "AI", 2, 1)[0];
-            decimal mixed = 10000m + stockGain / 3 + (price(5) - price(2)) * 2 / 3 + price(12) - price(9);
+            decimal mixed = StockRules.InitialAssets * (10000m + stockGain / 3 + (price(5) - price(2)) * 2 / 3 + price(12) - price(9)) / 10000m;
             Check(Math.Abs(board.rows.Single(v => v.playerId == "P3").totalAssets - mixed) <= 2, "BANK accrues only on idle slots, without double counting stock gains");
             Check(board.rows.Single(v => v.playerId == "P4").totalAssets == board.rows.Single(v => v.playerId == "P2").totalAssets, "deleted BANK reservation restores full-period return");
             m.BeginTurn(new RequestContext("B", 2, Protocol.Info), Players);
@@ -418,17 +447,124 @@ namespace BlackWhale.Tests
             Check(h.Room.ProcessCommand("c2", order).success && h.Room.ProcessCommand("c2", order).success, "share request replay does not advance twice");
             order.payload.shareOrders[0].targetShares = 4; Check(h.Room.ProcessCommand("c2", order).errorCode == "REQUEST_ID_CONFLICT", "share quantities included in fingerprint");
         }
+        private static void Rerolls()
+        {
+            var h = new Harness();
+            var initial = h.Market.GetPortfolio("P1");
+            var other = h.Market.GetPortfolio("P2").candidates;
+            var seen = new HashSet<string>(initial.candidates);
+            double deadline = h.Room.Snapshot().phaseEndsAtServerSeconds;
+            var restore = h.Market.CaptureDeveloperCheckpoint("STOCK");
+            var first = new Command { type = StockRules.Reroll, requestId = "reroll-replay", turn = 1,
+                payload = new CommandPayload { augmentId = initial.candidates[0] } };
+            Check(h.Room.ProcessCommand("c1", first).success, "reroll first slot through server command");
+            string replacement = h.Market.GetPortfolio("P1").candidates[0];
+            Check(h.Room.ProcessCommand("c1", first).success && h.Market.GetPortfolio("P1").candidates[0] == replacement,
+                "retrying the same request does not reroll twice");
+            Check(h.Send(1, StockRules.Reroll, new CommandPayload { augmentId = replacement }).errorCode == "AUGMENT_ALREADY_REROLLED", "one reroll per slot");
+            Check(h.Send(1, StockRules.Choose, new CommandPayload { augmentId = initial.candidates[0] }).errorCode == "INVALID_AUGMENT", "discarded candidate cannot be selected");
+            seen.Add(replacement);
+            for (int i = 1; i < 3; i++) {
+                var before = h.Market.GetPortfolio("P1").candidates;
+                Check(h.Send(1, StockRules.Reroll, new CommandPayload { augmentId = before[i] }).success, "each remaining slot rerolls independently");
+                var after = h.Market.GetPortfolio("P1");
+                Check(before.Where((id, index) => index != i).SequenceEqual(after.candidates.Where((id, index) => index != i)), "other slots stay unchanged");
+                Check(seen.Add(after.candidates[i]), "replacement was never offered before");
+            }
+            Check(seen.Count == 6 && h.Market.GetPortfolio("P1").candidateRerolled.All(v => v), "six distinct candidates across three one-time rerolls");
+            Check(h.Room.Snapshot().phaseEndsAtServerSeconds == deadline && h.Market.GetPortfolio("P2").candidates.SequenceEqual(other), "rerolls preserve timer and other players' candidates");
+            var snapshot = h.Market.GetPortfolio("P1");
+            var copy = DtoCopy.Copy(snapshot); copy.candidateRerolled[0] = false;
+            Check(snapshot.candidateRerolled[0] && h.Market.GetPortfolio("P1").candidateRerolled[0], "reroll snapshots and UI copies are isolated");
+            restore();
+            Check(h.Market.GetPortfolio("P1").candidates.SequenceEqual(initial.candidates) && !h.Market.GetPortfolio("P1").candidateRerolled.Any(v => v), "developer rewind restores the candidates and unused rerolls");
+            Check(h.Send(1, StockRules.Reroll, new CommandPayload { augmentId = initial.candidates[0] }).success && h.Market.GetPortfolio("P1").candidates[0] == replacement, "rewind also restores the deterministic replacement deck");
+            h.Deadline();
+            Check(h.Market.GetPortfolio("P1").augments.SequenceEqual(new[] { replacement }), "timeout selects the current first candidate");
+            Check(h.Send(1, StockRules.Reroll, new CommandPayload { augmentId = replacement }).errorCode == "WRONG_PHASE", "rerolls are blocked outside selection");
+        }
+
+        private static void DownturnExplorer()
+        {
+            int[] deltas = { 0, -1000, -1000, 100, -1000, 0, -1000, -1000, -1000, 100, -1000, 100, -1000, 100, -1000, -1000 };
+            Func<int, MarketData> source = turn => new MarketData { turn = turn,
+                companies = InvestmentRules.CompanyIds.Select(company => {
+                    var values = new int[31];
+                    for (int day = 1; day <= 30; day++) values[day] = values[day - 1] + (company == "AI" && day < deltas.Length ? deltas[day] : company == "BANK" ? -10 : 0);
+                    return new CompanyMarketData { companyId = company, dailyChangesBps = values, publicBundleIndices = Array.Empty<int>() };
+                }).ToArray() };
+            foreach (bool live in new[] { false, true }) {
+                var m = new MarketService(source, new InvestmentRules { initialAssets = StockRules.InitialAssets, entryAtOpen = true, minHoldingDays = 1, maxHoldingDays = 30, maxIntervalsPerCompany = 0 });
+                typeof(MarketService).GetProperty("StockEnabled").SetValue(m, true);
+                m.BeginTurn(new RequestContext("DOWN", 1, Protocol.Info), Players);
+                OwnedAugments(m, "P1").Add("DOWNTURN_EXPLORER");
+                foreach (string player in Players.Take(2)) {
+                    var order = new ShareOrder { companyId = "AI", targetShares = 10 };
+                    if (live) {
+                        m.BeginLiveTrading();
+                        Check(m.SetPosition(new RequestContext("DOWN", 1, Protocol.Investment, player), order).Success, "downturn live setup");
+                    } else Check(m.TradeShares(new RequestContext("DOWN", 1, Protocol.Selection, player), new[] { order }).Success, "downturn reserved setup");
+                }
+                for (int day = 1; day <= 30; day++) {
+                    if (live && (day == 2 || day == 7)) {
+                        Check(m.SetPosition(new RequestContext("DOWN", 1, Protocol.Investment, "P1"), new ShareOrder { companyId = "AI", targetShares = 0 }).Success, "sell inside the same region");
+                        Check(m.SetPosition(new RequestContext("DOWN", 1, Protocol.Investment, "P1"), new ShareOrder { companyId = "AI", targetShares = 10 }).Success, "reenter inside the same region");
+                    }
+                    m.SimulateDay();
+                    if (day == 7) {
+                        var restore = m.CaptureDeveloperCheckpoint("DOWN");
+                        m.SimulateDay(); restore();
+                        Check(m.ProcessedDay == 7 && m.GetPortfolio("P1").downturnEntries == 3, "rewind restores converted regions and progress");
+                    }
+                }
+                Check(m.GetPortfolio("P1").downturnEntries == 6, "each unique negative run counts once; flat and positive days split regions");
+                int raw = deltas.Sum();
+                int converted = raw + 2 * 1000 * 5; // Third region: days 6..8; sixth: days 14..15.
+                m.LockPortfolios();
+                long estimate = m.GetLiveAssets().Single(v => v.playerId == "P1").totalAssets;
+                m.SettleTurn(new RequestContext("DOWN", 1, Protocol.Reveal));
+                var detail = m.GetSettlementDetail(1);
+                Check(detail.Single(p => p.playerId == "P1").companyProfits.Single(c => c.companyId == "AI").returnBps == converted, "all held losses in every third region turn into equal gains");
+                Check(detail.Single(p => p.playerId == "P2").companyProfits.Single(c => c.companyId == "AI").returnBps == raw, "other players retain the raw market loss");
+                Check(detail.Single(p => p.playerId == "P1").endingAssets == estimate && m.GetWindow(1, "AI", 30, 1)[0] == raw, "live estimate equals settlement and chart remains unchanged");
+                m.BeginTurn(new RequestContext("DOWN", 2, Protocol.Info), Players);
+                Check(m.GetPortfolio("P1").downturnEntries == 6, "progress survives the next turn while equipped");
+                m.BeginAugmentSelection();
+                Check(!m.GetPortfolio("P1").candidates.Contains("DOWNTURN_EXPLORER"), "equipped augment is excluded from replacement candidates");
+                Check(m.ChooseAugment(new RequestContext("DOWN", 2, StockRules.AugmentPhase, "P1"), m.GetPortfolio("P1").candidates[0], "AI").Success,
+                    "choose replacement");
+                Check(m.GetPortfolio("P1").augments.Length == 1 && m.GetPortfolio("P1").downturnEntries == 0, "replacement removes old effect and its progress");
+            }
+            Check(StockRules.Augments.All(id => StockRules.Description(id).Length > 0 && StockRules.Category(id).Length > 0)
+                && StockRules.Augments.All(id => StockRules.Category(id) != "(공격)"), "all active augments are classified; no attack augment exists");
+        }
+
         private static void SixTurns()
         {
             var h = new Harness(); var augmentationTurns = new List<int>();
+            string firstAugment = null;
             while (h.Room.Snapshot().phase != Protocol.Ended)
             {
                 var s = h.Room.Snapshot();
                 if (s.phase == Protocol.Info) {
+                    if (s.turn == 1) firstAugment = h.Market.GetPortfolio("P1").augments.Single();
                     Check(Players.All(id => h.Market.GetPortfolio(id).usedSlots == 0), "every information phase starts without previous holdings");
                     h.FinishInfo();
                 }
-                else if (s.phase == StockRules.AugmentPhase) { augmentationTurns.Add(s.turn); h.Deadline(); }
+                else if (s.phase == StockRules.AugmentPhase) {
+                    augmentationTurns.Add(s.turn);
+                    if (s.turn == 4) {
+                        var offered = h.Market.GetPortfolio("P1");
+                        Check(offered.augments.SequenceEqual(new[] { firstAugment }) && !offered.candidates.Contains(firstAugment), "turn four retains the old augment only until a new choice is confirmed");
+                        var seen = new HashSet<string>(offered.candidates);
+                        foreach (string id in offered.candidates) {
+                            Check(h.Send(1, StockRules.Reroll, new CommandPayload { augmentId = id }).success, "turn four grants three fresh individual rerolls");
+                            seen.UnionWith(h.Market.GetPortfolio("P1").candidates);
+                        }
+                        Check(seen.Count == 6 && !seen.Contains(firstAugment), "six fresh candidates exclude the old augment in turn four");
+                    }
+                    h.Deadline();
+                }
                 else if (s.phase == Protocol.Selection)
                 {
                     if (s.turn == 1 && s.selectionIndex == 0 && s.currentPlayerId == "P1") { Check(h.Trade(1, "FOOD", 7).success, "first turn holding"); h.Send(1, StockRules.Pass); }
@@ -439,14 +575,15 @@ namespace BlackWhale.Tests
             }
             Check(augmentationTurns.SequenceEqual(new[] { 1, 4 }), "two timed augmentation rounds");
             Check(h.Market.GetPortfolio("P1").usedSlots == 0, "first-turn holdings never carry into later turns through timeouts");
-            Check(h.Market.GetPortfolio("P1").augments.Length == 2, "one new augment each round, timeout selects a valid first candidate");
+            Check(h.Market.GetPortfolio("P1").augments.Length == 1, "timeout replaces the old augment with the current first candidate");
+            Check(!h.Market.GetPortfolio("P1").augments.Contains(firstAugment), "first augment does not survive the fourth-turn replacement");
             var final = h.Room.DrainMessages().Last(d => d.Message.type == "SCOREBOARD").Message.scoreboard;
             Check(final.turn == 6 && final.gameComplete && !string.IsNullOrEmpty(final.winnerPlayerId), "server declares winner at turn six");
         }
         private static void ResetHoldings()
         {
             var m = MarketService.CreateStockSystem(19); m.BeginTurn(new RequestContext("RESET", 1, Protocol.Info), Players);
-            OwnedAugments(m, "P1").Add("ANALYST");
+            OwnedAugments(m, "P1").Add("LONG_TERM");
             foreach (string player in Players.Take(2)) Check(m.TradeShares(new RequestContext("RESET", 1, Protocol.Selection, player),
                 new[] { new ShareOrder { companyId = "AI", targetShares = 10 } }).Success, "previous turn can sell out a company");
             Check(m.SaveReservations(new RequestContext("RESET", 1, Protocol.Investment, "P1"), new[] {
@@ -465,7 +602,7 @@ namespace BlackWhale.Tests
             var market = m.GetShareMarket();
             Check(market.Where(c => c.companyId != "BANK").All(c => c.totalShares == 20 && c.owners.All(o => o.shares == 0 && o.reserved == 0)), "all company supply is available again");
             Check(market.Single(c => c.companyId == "BANK").owners.Sum(o => o.shares) == 0, "BANK supply starts unclaimed");
-            Check(m.GetPortfolio("P1").augments.Contains("ANALYST") && m.InformationDiscount("P1") == 0, "earned augments still apply in the new turn");
+            Check(m.GetPortfolio("P1").augments.Contains("LONG_TERM") && m.InformationDiscount("P1") == 0, "earned augments still apply in the new turn");
             Check(m.GetRevealedMarket(new RequestContext("RESET", 1, Protocol.Reveal)).Single(c => c.companyId == "AI").investments.Single(i => i.playerId == "P1").shares == 10,
                 "reset never rewrites the previous turn's public trade history");
             Check(m.TradeShares(new RequestContext("RESET", 2, Protocol.Selection, "P3"), new[] { new ShareOrder { companyId = "AI", targetShares = 10 } }).Success,
@@ -481,7 +618,7 @@ namespace BlackWhale.Tests
             bool rejected = false;
             try { BlackWhale.Network.RequestJsonValidator.Validate("{\"command\":{\"payload\":{\"shareOrders\":[{\"companyId\":\"AI\",\"targetShares\":1.5}]}}}"); } catch (FormatException) { rejected = true; }
             Check(rejected, "share count cannot be fractional or coerced by JSON decoding");
-            Check(StockRules.Augments.Length == 11 && StockRules.Augments.All(id => StockRules.Description(id).Length > 0), "all eleven augments defined (incl. steady buy, hold to end, leverage)");
+            Check(StockRules.Augments.Length == 10 && StockRules.Augments.All(id => StockRules.Description(id).Length > 0), "all ten augments defined and classified");
         }
         private static void HiddenLossControl()
         {
@@ -504,10 +641,12 @@ namespace BlackWhale.Tests
                 var market = MarketService.CreateStockSystem(41, library);
                 market.BeginTurn(new RequestContext("H", 1, Protocol.Info), Players);
                 OwnedAugments(market, "P1").Add("HIDDEN_LOSS_CONTROL");
-                foreach (string player in Players.Take(2)) OwnedAugments(market, player).Add("CASH_INTEREST");
                 if (live)
                 {
                     market.BeginLiveTrading();
+                    foreach (string player in Players.Take(2))
+                        Check(market.SetPosition(new RequestContext("H", 1, Protocol.Investment, player),
+                            new ShareOrder { companyId = "BANK", targetShares = 20 }).Success, "explicit live BANK holding");
                     for (int day = 1; day <= 30; day++)
                     {
                         if (day == sample[0] || day == sample[1] + 1)
@@ -553,22 +692,13 @@ namespace BlackWhale.Tests
             var portfolio = m.GetPortfolio("P2");
             Check(portfolio.LimitFor("BIO") == 15 && portfolio.LimitFor("SPACE") == 15 && StockRules.ShareLimit(new[] { "CONCENTRATION", "BIO_RESEARCH" }, "BIO") == 15, "client uses the same strongest limits");
             var info = new SharedInformationService(m); info.GrantTurnCoins(new RequestContext("E", 1, Protocol.Info), Players); info.PrepareRandomInformation(new RequestContext("E", 1, Protocol.Info));
-            int before = info.GetCoins("E", "P1"); OwnedAugments(m, "P1").Add("ANALYST");
-            info.GrantAnalystCoins(new RequestContext("E", 1, Protocol.Info), "P1"); info.GrantAnalystCoins(new RequestContext("E", 1, Protocol.Info), "P1");
-            Check(info.GetCoins("E", "P1") == before + 2 && m.InformationDiscount("P1") == 0, "analyst grants actual coins once per turn");
+            int before = info.GetCoins("E", "P1");
+            Check(!StockRules.Augments.Contains("ANALYST") && !StockRules.Augments.Contains("CASH_INTEREST"), "removed analyst and bank augments never enter the pool");
             m.LockPortfolios(); m.SettleTurn(new RequestContext("E", 1, Protocol.Reveal)); m.BeginTurn(new RequestContext("E", 2, Protocol.Info), Players);
-            info.GrantTurnCoins(new RequestContext("E", 2, Protocol.Info), Players); info.GrantAnalystCoins(new RequestContext("E", 2, Protocol.Info), "P1");
-            Check(info.GetCoins("E", "P1") == before + 19, "analyst is granted again on the next turn");
+            info.GrantTurnCoins(new RequestContext("E", 2, Protocol.Info), Players);
+            Check(info.GetCoins("E", "P1") == before + 15, "only the ordinary turn coin grant remains");
             OwnedAugments(m, "P3").Add("HIDDEN_LOSS_CONTROL");
-            Check(StockRules.Augments.Contains("HIDDEN_LOSS_CONTROL") && !StockRules.Augments.Contains("CONTRARIAN"), "hidden loss control replaces contrarian in the eight candidates");
             Check(m.AnalysisWindows("P3").Length == 0, "hidden loss control grants no free company information");
-            foreach (int days in new[] { 1, 7, 30 })
-            {
-                var bank = MarketService.CreateStockSystem(1); bank.BeginTurn(new RequestContext("B", 1, Protocol.Info), Players); OwnedAugments(bank, "P1").Add("CASH_INTEREST");
-                foreach (string player in Players.Take(2)) Check(bank.SaveReservations(new RequestContext("B", 1, Protocol.Info, player), new[] { new Investment { companyId = "BANK", intervals = new[] { new Interval { entryDay = 1, exitDay = days } } } }).Success, "bank duration setup");
-                bank.LockPortfolios(); var board = bank.SettleTurn(new RequestContext("B", 1, Protocol.Reveal));
-                Check(board.rows.Single(p => p.playerId == "P1").totalAssets - board.rows.Single(p => p.playerId == "P2").totalAssets == days * 50, "BANK adds exactly half a percent per deposited day up to fifteen percent");
-            }
             foreach (bool loss in new[] { false, true })
             foreach (int days in new[] { 9, 10, 15 })
             {

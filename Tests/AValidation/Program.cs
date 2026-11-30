@@ -27,6 +27,11 @@ internal static class Program
     {
         try
         {
+            if (args.Contains("--augments-only"))
+            {
+                foreach (string check in StockSystemValidation.RunAugments()) Console.WriteLine("PASS " + check);
+                return 0;
+            }
             if (args.Contains("--swap-only"))
             {
                 foreach (string check in SwapValidation.Run()) Console.WriteLine("PASS " + check);
