@@ -745,7 +745,9 @@ namespace BlackWhale.Flow
                 shareMarket = StockMode && turn > 0 ? Stock.GetShareMarket() : new CompanyShareState[0],
                 liveAssets = StockMode && turn > 0
                     ? (phase == Protocol.Result || phase == Protocol.Ended
-                        ? members.Select(m => new LiveAssetRow { playerId = m.Id, totalAssets = market.GetOwnInvestmentState(Account(m.Id)).TotalAssets }).ToArray()
+                        ? Stock.GetLiveAssets().Select(a => new LiveAssetRow { playerId = a.playerId,
+                            totalAssets = market.GetOwnInvestmentState(a.playerId).TotalAssets,
+                            startingAssets = a.startingAssets, turnReturnBps = a.turnReturnBps }).ToArray()
                         : Stock.GetLiveAssets())
                     : new LiveAssetRow[0],
                 windowInformation = WindowMode, publicSelectionActive = PublicPicking, publicSelectionIndex = publicPickIndex,

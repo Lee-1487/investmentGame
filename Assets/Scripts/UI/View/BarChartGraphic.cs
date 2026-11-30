@@ -287,12 +287,15 @@ namespace BlackWhale.UI.View
                 TradeMarker("ExitMarker_" + i, ranges[i].exitDay + "일 종가", ranges[i].exitDay, (i % 2) * 2 + 1, Palette.Accent, true);
             }
         }
-        public void SetRevealedInvestments(IEnumerable<RevealedInvestment> investments, Func<string, string> displayName = null)
+        private Func<string, Color> revealedPlayerColor;
+        public void SetRevealedInvestments(IEnumerable<RevealedInvestment> investments, Func<string, string> displayName = null, Func<string, Color> playerColor = null)
         {
+            revealedPlayerColor = playerColor;
             _bands.Clear();
             _revealedInvestments = (investments ?? new RevealedInvestment[0]).ToArray();
             string key = "reveal:" + string.Join(";", _revealedInvestments.Select(i => i.playerId + ":" + i.returnBps + ":" +
                 string.Join(",", i.intervals.Select(v => v.entryDay + "-" + v.exitDay + "=" + v.returnBps))));
+            key += ":colors:" + string.Join(",", _revealedInvestments.Select(i => ColorUtility.ToHtmlStringRGBA(playerColor?.Invoke(i.playerId) ?? Palette.Player(i.playerId))));
             SetVerticesDirty();
             if (key == _tradeMarkerKey) return;
             _tradeMarkerKey = key;
@@ -303,7 +306,7 @@ namespace BlackWhale.UI.View
             {
                 var p = _revealedInvestments[i];
                 var label = UiKit.Label(_tradeMarkerRoot, "■ " + (displayName == null ? p.playerId : displayName(p.playerId)) + "  " + DisplayFormat.Percent(p.returnBps), 10,
-                    Palette.Player(p.playerId), TextAnchor.UpperLeft, FontStyle.Bold);
+                    playerColor?.Invoke(p.playerId) ?? Palette.Player(p.playerId), TextAnchor.UpperLeft, FontStyle.Bold);
                 label.name = "RevealedPlayer_" + p.playerId;
                 UiKit.Place(label.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(3, -i * 14), new Vector2(128, 14));
             }
@@ -420,7 +423,7 @@ namespace BlackWhale.UI.View
             for (int p = 0; p < _revealedInvestments.Length; p++)
             {
                 var position = _revealedInvestments[p];
-                Color32 edge = Palette.Player(position.playerId); var fill = edge; fill.a = 18;
+                Color32 edge = revealedPlayerColor?.Invoke(position.playerId) ?? Palette.Player(position.playerId); var fill = edge; fill.a = 18;
                 foreach (var trade in position.intervals)
                 {
                     Band(vh, r, trade.entryDay, trade.exitDay, fill, false);

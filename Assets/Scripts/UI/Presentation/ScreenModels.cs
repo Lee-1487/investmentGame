@@ -44,6 +44,9 @@ namespace BlackWhale.UI.Presentation
         public long CumulativeProfit;
         public List<KeyValuePair<int, int>> History = new List<KeyValuePair<int, int>>(); // (턴, 턴 수익률 bps)
         public bool IsMe;
+        public string SwapAccountId;
+        public int SwapReturnBps;
+        public long SwapBonus;
 
         public int RankDelta => PrevRank <= 0 ? 0 : PrevRank - Rank; // +면 상승
 
@@ -55,6 +58,7 @@ namespace BlackWhale.UI.Presentation
         public const int TotalTurns = 10;
         public int GameTurns = 10;
         public bool StockSystem;
+        public bool SwapTurn;
         public int Turn;
         public bool Final;
         public string WinnerId = "";
@@ -71,7 +75,8 @@ namespace BlackWhale.UI.Presentation
             IDictionary<string, int> prevRanks = null, IDictionary<string, long> prevAssets = null)
         {
             var model = new ScoreboardModel { Turn = board?.turn ?? state?.turn ?? 0,
-                GameTurns = state?.totalTurns > 0 ? state.totalTurns : 10, StockSystem = state?.stockSystem == true };
+                GameTurns = state?.totalTurns > 0 ? state.totalTurns : 10, StockSystem = state?.stockSystem == true,
+                SwapTurn = state?.swapTurn == true && board?.turn == state.turn && board?.gameComplete != true };
             if (board?.rows == null) return model;
             foreach (var r in board.rows)
             {
@@ -94,10 +99,17 @@ namespace BlackWhale.UI.Presentation
                     CumulativeProfit = r.cumulativeProfit,
                     History = (r.returnHistory ?? new ReturnPoint[0]).Where(h => h != null)
                         .OrderBy(h => h.turn).Select(h => new KeyValuePair<int, int>(h.turn, h.returnBps)).ToList(),
-                    IsMe = r.playerId == localPlayerId
+                    IsMe = r.playerId == localPlayerId,
+                    SwapAccountId = r.swapAccountId, SwapReturnBps = r.swapAccountReturnBps, SwapBonus = r.swapBonus
                 });
             }
             model.Final = board.gameComplete;
+            if (model.SwapTurn)
+            {
+                var order = state.initialPlayerOrder ?? state.players?.Select(p => p.playerId).ToArray() ?? new string[0];
+                int rank = 0;
+                foreach (var p in model.Players.OrderBy(p => p.SwapReturnBps).ThenBy(p => System.Array.IndexOf(order, p.Id))) { p.Rank = ++rank; p.PrevRank = 0; }
+            }
             model.WinnerId = board.winnerPlayerId ?? "";
             return model;
         }

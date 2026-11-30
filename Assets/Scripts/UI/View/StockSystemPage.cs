@@ -335,7 +335,7 @@ namespace BlackWhale.UI.View
             used = Math.Max(0, Math.Min(total, used));
             int cash = total - used;
             Color gold = new Color32(0xD2, 0xB0, 0x82, 0xFF);
-            Color invested = Palette.Player(Me);
+            Color invested = Palette.Player(controller.LocalPlayerId);
             invested.a = 0.35f;
             for (int i = 0; i < total; i++) card.BankUnits[i].color = i < used ? invested : gold;
             card.BankLabel.text = "<color=#E0D2B4><b>자동 예금</b></color> · " + (State.swapTurn ? MeName + " 계좌" : "내") + " BANK <b>" + cash + "</b>/" + total + "칸  <size=11><color=#B39C74>기업을 덜 살수록 늘어납니다</color></size>";
@@ -467,7 +467,7 @@ namespace BlackWhale.UI.View
                 card.Heading.rectTransform.offsetMin = new Vector2(tradable ? 22 : 10, card.Heading.rectTransform.offsetMin.y);
                 bool leverageShown = RefreshLeverage(card, id);
                 card.Heading.rectTransform.offsetMax = new Vector2(leverageShown ? -220 : -70, card.Heading.rectTransform.offsetMax.y);
-                card.Owners.text = string.Join("  ", owners.Select(o => "<color=#" + ColorUtility.ToHtmlStringRGB(Palette.Player(o.playerId)) + ">" + LiveScreenModels.Name(State, o.playerId) + " ■" + (o.shares + o.reserved) + "</color>"));
+                card.Owners.text = string.Join("  ", owners.Select(o => "<color=#" + ColorUtility.ToHtmlStringRGB(Palette.Player(SwapRules.DisplayPlayer(State, o.playerId))) + ">" + LiveScreenModels.Name(State, SwapRules.DisplayPlayer(State, o.playerId)) + " ■" + (o.shares + o.reserved) + "</color>"));
                 if (State.phase == Protocol.Investment && id != "BANK")
                     card.Owners.text = "잔여 " + Math.Max(0, total - used) + "/" + total + "주  ·  " + card.Owners.text;
                 var visible = controller.Store.View?.companies?.FirstOrDefault(c => c.companyId == id);
@@ -487,10 +487,10 @@ namespace BlackWhale.UI.View
                 if (card.BankUnits != null) RefreshBank(card);
                 if (card.Units == null) continue;
                 var colors = owners.Where(o => o.playerId != Me).OrderBy(o => o.playerId)
-                    .SelectMany(o => Enumerable.Repeat(Palette.Player(o.playerId), Math.Max(0, o.shares + o.reserved))).ToList();
+                    .SelectMany(o => Enumerable.Repeat(Palette.Player(SwapRules.DisplayPlayer(State, o.playerId)), Math.Max(0, o.shares + o.reserved))).ToList();
                 int other = Math.Min(20, colors.Count);
                 int ownUnits = card.Slider != null ? targets[id] : owners.Where(o => o.playerId == Me).Sum(o => o.shares + o.reserved);
-                colors.AddRange(Enumerable.Repeat(Palette.Player(Me), Math.Max(0, ownUnits)));
+                colors.AddRange(Enumerable.Repeat(Palette.Player(controller.LocalPlayerId), Math.Max(0, ownUnits)));
                 Color empty = new Color32(0x40, 0x35, 0x27, 0xFF);
                 bool first = card.LastColors == null;
                 if (first) card.LastColors = new Color[card.Units.Length];
@@ -505,7 +505,7 @@ namespace BlackWhale.UI.View
                 if (soldOut && !card.WasSoldOut && !first) UiAnim.Pulse(card.Stamp.rectTransform, 0.1f, 1.35f);
                 card.WasSoldOut = soldOut;
                 card.Count.text = targets[id] > 0 ? (State.swapTurn ? MeName + " " : "내 ") + targets[id] + "주" : "";
-                card.Count.color = Palette.Player(Me);
+                card.Count.color = Palette.Player(controller.LocalPlayerId);
                 card.SliderRoot.anchorMin = new Vector2(other / 20f, 0); card.SliderRoot.anchorMax = Vector2.one;
                 card.SliderRoot.offsetMin = Vector2.zero; card.SliderRoot.offsetMax = Vector2.zero;
                 card.Slider.maxValue = Math.Max(1, 20 - other); card.Slider.SetValueWithoutNotify(targets[id]);
@@ -534,20 +534,26 @@ namespace BlackWhale.UI.View
                 // HIDDEN 손실 제어도 다른 증강 이름과 마찬가지로 한 줄로 표시합니다.
                 var category = Label(panel.rectTransform, StockRules.Category(id), 8, 22, 13);
                 category.alignment = TextAnchor.MiddleCenter; category.color = Palette.SubText;
-                var name = UiKit.Label(panel.transform, StockRules.Name(id), 20, Palette.Accent, TextAnchor.UpperCenter, FontStyle.Bold); UiKit.Stretch(name.rectTransform, 12, 34, 12, 0);
-                var description = UiKit.Label(panel.transform, StockRules.Description(id), 15, Palette.Text, TextAnchor.UpperLeft);
-                // 아래쪽으로 확장된 카드 안에서 설명 영역의 아래쪽을 이미지 바로 위까지 확장합니다.
-                // 특히 HIDDEN 설명은 문장이 길기 때문에 이미지와의 여백을 더 줄여 세로 공간을 확보합니다.
-                // 글자 크기는 다른 설명과 크게 차이 나지 않도록 13~15 범위에서만 자동 조정합니다.
-                // 문장을 강제로 잘라내지 않고 모두 표시하여 설명의 의미가 사라지지 않게 합니다.
-                float descriptionBottom = 232;
-                UiKit.Stretch(description.rectTransform, 16, 74, 16, descriptionBottom);
-                description.resizeTextForBestFit = true;
-                description.resizeTextMinSize = 13;
-                description.resizeTextMaxSize = 15;
-                description.verticalOverflow = VerticalWrapMode.Overflow;
-                var artwork = AugmentArtwork.Create(panel.transform, id, 130);
-                UiKit.Place(artwork, new Vector2(.5f, 0), new Vector2(.5f, 0), new Vector2(0, 96), new Vector2(130, 130));
+                var name = UiKit.Label(panel.transform, StockRules.Name(id), 20, Palette.Accent, TextAnchor.UpperCenter, FontStyle.Bold);
+                name.name = "AugmentName_" + id;
+                UiKit.Stretch(name.rectTransform, 12, 34, 12, 0);
+                name.rectTransform.anchorMin = new Vector2(0, 1); name.rectTransform.anchorMax = Vector2.one;
+                name.rectTransform.offsetMin = new Vector2(12, -66); name.rectTransform.offsetMax = new Vector2(-12, -34);
+                name.resizeTextForBestFit = true; name.resizeTextMinSize = 16; name.resizeTextMaxSize = 20;
+                name.verticalOverflow = VerticalWrapMode.Truncate;
+                // Clip/scroll long descriptions in their own region; artwork never covers the text.
+                var viewport = UiKit.Rect(panel.transform, "AugmentDescriptionViewport_" + id);
+                UiKit.Stretch(viewport, 16, 76, 16, 198);
+                var content = UiKit.ScrollContent(viewport, "AugmentDescriptionContent_" + id);
+                var layout = content.gameObject.AddComponent<VerticalLayoutGroup>();
+                layout.childControlWidth = true; layout.childControlHeight = true;
+                layout.childForceExpandHeight = false; layout.childForceExpandWidth = true;
+                content.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+                var description = UiKit.Label(content, StockRules.Description(id), 14, Palette.Text, TextAnchor.UpperLeft);
+                description.name = "AugmentDescription_" + id;
+                description.verticalOverflow = VerticalWrapMode.Truncate;
+                var artwork = AugmentArtwork.Create(panel.transform, id, 90);
+                UiKit.Place(artwork, new Vector2(.5f, 0), new Vector2(.5f, 0), new Vector2(0, 96), new Vector2(90, 90));
                 var button = UiKit.Button(panel.transform, "이 증강 선택", 14, Palette.Accent, Color.white, () => controller.ChooseAugment(id, focus));
                 button.name = "ChooseAugment_" + id;
                 UiKit.Place((RectTransform)button.transform, new Vector2(.5f, 0), new Vector2(.5f, 0), new Vector2(0, 14), new Vector2(160, 36));

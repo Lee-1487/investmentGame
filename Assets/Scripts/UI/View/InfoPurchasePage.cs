@@ -316,14 +316,17 @@ namespace BlackWhale.UI.View
             _zoomChart.SetCurrentDay(StockRules.CurrentDay(store.Public, store.View?.portfolio));
             var intervals = store.TradePlans.ChartIntervals(store.View, store.CurrentTurn, _zoomCompany, store.OrderLocked);
             _zoomChart.ShowTradeLabels = false; // 예약·진입청산 구간은 띠만(시가·종가 글자 없음)
-            if (revealed != null) _zoomChart.SetRevealedInvestments(revealed.investments, id => LiveScreenModels.Name(store.Public, id)); // 시장 공개 결과: 공개된 모든 투자 구간을 표시
+            if (revealed != null) _zoomChart.SetRevealedInvestments(revealed.investments,
+                id => LiveScreenModels.Name(store.Public, SwapRules.DisplayPlayer(store.Public, id)),
+                id => Palette.Player(SwapRules.DisplayPlayer(store.Public, id)));
             else _zoomChart.SetTradeIntervals(intervals, !store.OrderLocked);
             // 확대된 실시간 투자 차트에서만 본인의 체결 B/S를 표시합니다.
             // 투자 결과 확대 차트에서도 B/S는 본인 체결만 표시하고,
             // 다른 플레이어는 SetRevealedInvestments가 그리는 색상 구간으로만 표시합니다.
             var marketCompany = store.Public?.shareMarket?.FirstOrDefault(c => c.companyId == _zoomCompany);
             bool liveTrading = stockSystem && store.Public?.phase == Protocol.Investment && revealed == null;
-            var resultFills = revealed?.investments?.Where(p => p.playerId == _c.LocalPlayerId)
+            string actingAccount = SwapRules.ActingAccount(store.Public, _c.LocalPlayerId);
+            var resultFills = revealed?.investments?.Where(p => p.playerId == actingAccount)
                 .SelectMany(p => (p.intervals ?? Array.Empty<RevealedTrade>())
                 .SelectMany(v => new[] {
                     new StockFill { playerId = p.playerId, day = v.entryDay, quantity = 1 },
@@ -332,7 +335,7 @@ namespace BlackWhale.UI.View
             _zoomChart.SetFills(revealed != null
                 ? resultFills
                 : liveTrading
-                    ? marketCompany?.fills?.Where(f => f.playerId == _c.LocalPlayerId).ToArray()
+                    ? marketCompany?.fills?.Where(f => f.playerId == actingAccount).ToArray()
                     : null);
             _zoomChart.SetCandidate(_entryDay);
             Vector2Int? allowed = null;
@@ -400,8 +403,8 @@ namespace BlackWhale.UI.View
             float y = 0;
             foreach (var p in revealed.investments)
             {
-                var header = UiKit.Label(_planRows, "■ " + LiveScreenModels.Name(_c.Store.Public, p.playerId) + " · 종목 합산 " + DisplayFormat.Percent(p.returnBps), 13,
-                    Palette.Player(p.playerId), TextAnchor.MiddleLeft, FontStyle.Bold);
+                var header = UiKit.Label(_planRows, "■ " + LiveScreenModels.Name(_c.Store.Public, SwapRules.DisplayPlayer(_c.Store.Public, p.playerId)) + " · 종목 합산 " + DisplayFormat.Percent(p.returnBps), 13,
+                    Palette.Player(SwapRules.DisplayPlayer(_c.Store.Public, p.playerId)), TextAnchor.MiddleLeft, FontStyle.Bold);
                 header.name = "PlayerReturn_" + p.playerId;
                 // Place directly in the scrolling content so all intervals remain reachable.
                 header.rectTransform.anchorMin = new Vector2(0, 1); header.rectTransform.anchorMax = Vector2.one;
@@ -410,7 +413,7 @@ namespace BlackWhale.UI.View
                 foreach (var v in p.intervals)
                 {
                     var text = UiKit.Label(_planRows, "    " + v.entryDay + "일 시가 → " + v.exitDay + "일 종가  ·  구간 " + DisplayFormat.Percent(v.returnBps),
-                        12, Palette.Player(p.playerId), TextAnchor.MiddleLeft);
+                        12, Palette.Player(SwapRules.DisplayPlayer(_c.Store.Public, p.playerId)), TextAnchor.MiddleLeft);
                     text.rectTransform.anchorMin = new Vector2(0, 1); text.rectTransform.anchorMax = Vector2.one;
                     text.rectTransform.offsetMin = new Vector2(0, -y - 24); text.rectTransform.offsetMax = new Vector2(0, -y);
                     y += 24;

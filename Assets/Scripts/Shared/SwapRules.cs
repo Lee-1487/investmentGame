@@ -57,6 +57,8 @@ namespace BlackWhale.Shared
             int i = Array.IndexOf(state.swapAccountIds, accountId);
             return i < 0 || i >= state.swapControllerIds.Length ? null : state.swapControllerIds[i];
         }
+        // Account IDs remain authoritative; presentation uses the controlling player's identity.
+        public static string DisplayPlayer(PublicState state, string accountId) => ControllerOf(state, accountId) ?? accountId;
 
         /// <summary>견제왕 보너스 금액: 내 턴 시작 자산 × (조종한 계좌 하락률 × BonusPercent%).</summary>
         public static long Bonus(long ownStartingAssets, int accountReturnBps)
