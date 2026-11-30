@@ -76,7 +76,7 @@ namespace BlackWhale.Shared
                 case "CASH_INTEREST": return "BANK 예금액에 예금 하루당 0.5%의 추가 이자를 받습니다. 30일 예금 시 최대 15%입니다.";
                 case "BIO_RESEARCH": return "BIO 주식을 최대 15주까지 보유할 수 있습니다.";
                 case "SPACE_PIONEER": return "SPACE 주식을 최대 15주까지 보유할 수 있습니다.";
-                case "DOWNTURN_EXPLORER": return "서로 다른 하락 구간에 3번 진입할 때마다 세 번째 구간의 보유 손실을 모두 수익으로 바꿉니다. 연속 하락은 한 구간이며, 재매수해도 중복 집계하지 않습니다.";
+                case "DOWNTURN_EXPLORER": return "서로 다른 하락 구간에 3번 진입하면(최대 3회) 세 번째 구간의 보유 손실을 실시간으로 수익으로 바꿉니다. 연속 하락은 한 구간이며, 재매수해도 중복 집계하지 않습니다.";
                 case "DIVERSIFY": return "기업별 3주 이상으로 3개 이상 보유하면 각 기업 손실의 20%를 완화합니다.";
                 case "LONG_TERM": return "한 턴 안에서 같은 기업을 누적 10일 이상 보유하면 해당 기업의 양수 수익률을 총 3배로 받습니다.";
                 case "HIDDEN_LOSS_CONTROL": return "BANK를 제외한 기업의 hidden 구간(26~30일)에서 보유한 날의 손실은 20%, 수익은 50%만 적용합니다. 22~25일 전조에는 적용하지 않습니다.";

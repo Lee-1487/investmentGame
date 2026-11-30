@@ -517,18 +517,18 @@ namespace BlackWhale.Tests
                         Check(m.ProcessedDay == 7 && m.GetPortfolio("P1").downturnEntries == 3, "rewind restores converted regions and progress");
                     }
                 }
-                Check(m.GetPortfolio("P1").downturnEntries == 6, "each unique negative run counts once; flat and positive days split regions");
+                Check(m.GetPortfolio("P1").downturnEntries == 3, "downturn entries stop at 3 once reached");
                 int raw = deltas.Sum();
-                int converted = raw + 2 * 1000 * 5; // Third region: days 6..8; sixth: days 14..15.
+                int converted = raw + 2 * 1000 * 3; // Only third region (days 6..8) converts to profit in real time.
                 m.LockPortfolios();
                 long estimate = m.GetLiveAssets().Single(v => v.playerId == "P1").totalAssets;
                 m.SettleTurn(new RequestContext("DOWN", 1, Protocol.Reveal));
                 var detail = m.GetSettlementDetail(1);
-                Check(detail.Single(p => p.playerId == "P1").companyProfits.Single(c => c.companyId == "AI").returnBps == converted, "all held losses in every third region turn into equal gains");
+                Check(detail.Single(p => p.playerId == "P1").companyProfits.Single(c => c.companyId == "AI").returnBps == converted, "only held losses in the third region turn into equal gains");
                 Check(detail.Single(p => p.playerId == "P2").companyProfits.Single(c => c.companyId == "AI").returnBps == raw, "other players retain the raw market loss");
                 Check(detail.Single(p => p.playerId == "P1").endingAssets == estimate && m.GetWindow(1, "AI", 30, 1)[0] == raw, "live estimate equals settlement and chart remains unchanged");
                 m.BeginTurn(new RequestContext("DOWN", 2, Protocol.Info), Players);
-                Check(m.GetPortfolio("P1").downturnEntries == 6, "progress survives the next turn while equipped");
+                Check(m.GetPortfolio("P1").downturnEntries == 3, "progress survives the next turn while equipped");
                 m.BeginAugmentSelection();
                 Check(!m.GetPortfolio("P1").candidates.Contains("DOWNTURN_EXPLORER"), "equipped augment is excluded from replacement candidates");
                 Check(m.ChooseAugment(new RequestContext("DOWN", 2, StockRules.AugmentPhase, "P1"), m.GetPortfolio("P1").candidates[0], "AI").Success,

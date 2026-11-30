@@ -987,8 +987,10 @@ namespace BlackWhale.UI.View
         private void RefreshAugmentList(PortfolioState portfolio)
         {
             string[] augments = portfolio?.augments ?? new string[0];
-            string key = string.Join(",", augments) + "|" + portfolio?.downturnEntries + "|" + string.Join(";", (portfolio?.holdings ?? new PortfolioHolding[0]).Select(h =>
-                h.companyId + ":" + h.buyDays + ":" + h.heldDays + ":" + h.steadyBuyReady + ":" + h.holdToEndReady + ":" + h.estimatedAugmentBonus));
+            string key = string.Join(",", augments) + "|" + (portfolio?.processedDay ?? 0) + "|" + (portfolio?.downturnEntries ?? 0)
+                + "|" + (portfolio?.leverageTurn ?? 0) + ":" + portfolio?.leverageCompany + ":" + (portfolio?.leverageLiquidated ?? false)
+                + "|" + string.Join(";", (portfolio?.holdings ?? new PortfolioHolding[0]).Select(h =>
+                h.companyId + ":" + h.shares + ":" + h.buyDays + ":" + h.heldDays + ":" + h.steadyBuyReady + ":" + h.holdToEndReady + ":" + h.estimatedAugmentBonus));
             if (key == _augmentKey) return;
             _augmentKey = key; UiKit.Clear(_augmentList);
             const float rowHeight = 144f;
@@ -997,99 +999,140 @@ namespace BlackWhale.UI.View
                 var row = UiKit.Rect(_augmentList, "Augment_" + augments[i]);
                 row.anchorMin = new Vector2(0, 1); row.anchorMax = new Vector2(1, 1); row.pivot = new Vector2(0, 1);
                 row.offsetMin = new Vector2(0, -(i + 1) * rowHeight); row.offsetMax = new Vector2(0, -i * rowHeight);
-                BuildAugmentProgressRow(row, augments[i], portfolio?.holdings);
+                BuildAugmentProgressRow(row, augments[i], portfolio);
             }
         }
 
-        private void BuildAugmentProgressRow(RectTransform row, string id, PortfolioHolding[] holdings)
+        private void BuildAugmentProgressRow(RectTransform row, string id, PortfolioState portfolio)
         {
-            var active = (holdings ?? new PortfolioHolding[0]).Where(h => h.shares > 0).ToArray();
-            bool tracked = id == "STEADY_BUY" || id == "HOLD_TO_END";
-            if (!tracked)
-            {
-                var label = UiKit.Label(row, StockRules.Category(id) + "\n" + StockRules.Name(id) + "\n<size=9>" + (id == "DOWNTURN_EXPLORER" ? "하락 구간 진입 " + (Store.View?.portfolio?.downturnEntries ?? 0) + "회 · 3회마다 전환" : "효과 적용 중") + "</size>", 11, Palette.Text, TextAnchor.MiddleLeft);
-                UiKit.Stretch(label.rectTransform, 2, 4, 2, 4);
-                return;
-            }
-
-            var targets = active.OrderByDescending(v => v.shares).ThenBy(v => v.companyId).Take(2).ToArray();
-            if (targets.Length == 0)
-            {
-                BuildEmptyAugmentProgressRow(row, id);
-                return;
-            }
-
+            var holdings = portfolio?.holdings ?? new PortfolioHolding[0];
+            var active = holdings.Where(h => h.shares > 0).ToArray();
             var augmentName = UiKit.Label(row, StockRules.Category(id) + "\n" + StockRules.Name(id), 10, Palette.Text, TextAnchor.MiddleLeft, FontStyle.Bold);
             UiKit.Place(augmentName.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, -2), new Vector2(130, 32));
 
-            // 두 기업을 모두 보여주되, 패널을 넘치지 않도록 기업별 진행 행을 압축한다.
-            for (int i = 0; i < targets.Length; i++)
+            if (id == "STEADY_BUY" || id == "HOLD_TO_END" || id == "LONG_TERM")
             {
-                var h = targets[i];
-                float progress = id == "STEADY_BUY"
-                    ? (Mathf.Clamp01(h.buyDays / 2f) + Mathf.Clamp01(h.heldDays / 12f)) * .5f
-                    : Mathf.Clamp01(h.heldDays / 25f);
-                bool ready = id == "STEADY_BUY" ? h.steadyBuyReady : h.holdToEndReady;
-                var item = UiKit.Rect(row, "CompanyProgress_" + h.companyId);
-                item.anchorMin = new Vector2(0, 1); item.anchorMax = new Vector2(1, 1); item.pivot = new Vector2(0, 1);
-                const float gaugeSize = 38f;
-                // 첫 번째 기업은 기존 위치를 유지하고, 두 번째 기업부터 한 줄 간격을 둔다.
-                // 빈 상태 게이지 중심(행 중앙에서 10px 위)과 동일한 기준점에서 시작한다.
-                const float firstGaugeCenter = 61f;
-                float itemTop = firstGaugeCenter - gaugeSize * .5f + i * 58f;
-                item.offsetMin = new Vector2(0, -itemTop - gaugeSize); item.offsetMax = new Vector2(0, -itemTop);
-
-                var back = UiKit.Panel(item, "GaugeBack", new Color(0.08f, 0.07f, 0.06f, .95f));
-                UiKit.Place(back.rectTransform, new Vector2(0, .5f), new Vector2(0, .5f), new Vector2(18, 0), new Vector2(gaugeSize, gaugeSize));
-                back.sprite = ProgressRing; back.type = Image.Type.Simple; back.preserveAspect = true;
-
-                var fill = UiKit.Panel(item, "GaugeFill", ready ? new Color32(0x32, 0x91, 0xFF, 0xFF) : new Color32(0xD6, 0xA9, 0x42, 0xFF));
-                UiKit.Place(fill.rectTransform, new Vector2(0, .5f), new Vector2(0, .5f), new Vector2(18, 0), new Vector2(gaugeSize, gaugeSize));
-                fill.sprite = ProgressRing; fill.type = Image.Type.Filled; fill.fillMethod = Image.FillMethod.Radial360;
-                fill.fillOrigin = 2; fill.fillClockwise = true; fill.fillAmount = ready ? 1f : progress; fill.preserveAspect = true;
-
-                var percent = UiKit.Label(item, ready ? "✓" : Mathf.RoundToInt(progress * 100f) + "%", ready ? 16 : 8,
-                    ready ? new Color32(0xB8, 0xE7, 0xFF, 0xFF) : Palette.Text, TextAnchor.MiddleCenter, FontStyle.Bold);
-                UiKit.Place(percent.rectTransform, new Vector2(0, .5f), new Vector2(0, .5f), new Vector2(18, 0), new Vector2(gaugeSize, gaugeSize));
-
-                string detail = id == "STEADY_BUY"
-                    ? "매수 " + Math.Min(2, h.buyDays) + "/2\n보유 " + Math.Min(12, h.heldDays) + "/12"
-                    : "보유 " + Math.Min(25, h.heldDays) + "/25";
-                if (id == "HOLD_TO_END" && !ready) detail += "\n<size=8>1턴 끝까지 보유</size>";
-                var text = UiKit.Label(item, "<b>" + h.companyId + "</b>\n<size=8>" + detail + "</size>", 9, Palette.Text, TextAnchor.MiddleLeft);
-                UiKit.Stretch(text.rectTransform, 62, 2, 2, 2);
+                var targets = active.OrderByDescending(v => v.shares).ThenBy(v => v.companyId).Take(2).ToArray();
+                if (targets.Length == 0)
+                {
+                    BuildSingleGaugeRow(row, "CompanyProgress_Empty", 0f, false, "<b>진행 대기</b>\n<size=9>매수 후 조건 진행</size>", 0);
+                    return;
+                }
+                for (int i = 0; i < targets.Length; i++)
+                {
+                    var h = targets[i];
+                    float progress = id == "STEADY_BUY"
+                        ? (Mathf.Clamp01(h.buyDays / 2f) + Mathf.Clamp01(h.heldDays / 12f)) * .5f
+                        : id == "LONG_TERM"
+                            ? Mathf.Clamp01(h.heldDays / 10f)
+                            : Mathf.Clamp01(h.heldDays / 25f);
+                    bool ready = id == "STEADY_BUY" ? h.steadyBuyReady : id == "LONG_TERM" ? h.heldDays >= 10 : h.holdToEndReady;
+                    string detail = id == "STEADY_BUY"
+                        ? "매수 " + Math.Min(2, h.buyDays) + "/2\n보유 " + Math.Min(12, h.heldDays) + "/12" + (ready ? " · 3배 ✓" : "")
+                        : id == "LONG_TERM"
+                            ? "보유 " + Math.Min(10, h.heldDays) + "/10일" + (ready ? "\n양수 3배 ✓" : "\n10일 시 3배")
+                            : "보유 " + Math.Min(25, h.heldDays) + "/25" + (ready ? "\n5배 조건 ✓" : "\n1턴 끝까지 보유");
+                    BuildSingleGaugeRow(row, "CompanyProgress_" + h.companyId, progress, ready, "<b>" + h.companyId + "</b>\n<size=8>" + detail + "</size>", i);
+                }
+                return;
             }
+
+            if (id == "DIVERSIFY")
+            {
+                int count = holdings.Count(h => h.shares >= 3);
+                bool ready = count >= 3;
+                BuildSingleGaugeRow(row, "ConditionProgress", Mathf.Clamp01(count / 3f), ready,
+                    "<b>3주+ 기업 " + Math.Min(3, count) + "/3</b>\n<size=8>" + (ready ? "손실 20% 완화 ✓" : "3개 이상 보유 시") + "</size>", 0);
+                return;
+            }
+
+            if (id == "BIO_RESEARCH" || id == "SPACE_PIONEER")
+            {
+                string targetCo = id == "BIO_RESEARCH" ? "BIO" : "SPACE";
+                int shares = holdings.FirstOrDefault(h => h.companyId == targetCo)?.shares ?? 0;
+                bool expanded = shares > StockRules.PersonalLimit;
+                BuildSingleGaugeRow(row, "ConditionProgress", Mathf.Clamp01(shares / 15f), expanded,
+                    "<b>" + targetCo + " " + shares + "/15주</b>\n<size=8>" + (expanded ? "한도 확장 적용 ✓" : "최대 15주 보유 가능") + "</size>", 0);
+                return;
+            }
+
+            if (id == "CONCENTRATION")
+            {
+                int maxShares = holdings.Where(h => h.companyId != "BANK").Select(h => h.shares).DefaultIfEmpty(0).Max();
+                bool expanded = maxShares > StockRules.PersonalLimit;
+                BuildSingleGaugeRow(row, "ConditionProgress", Mathf.Clamp01(maxShares / 12f), expanded,
+                    "<b>최대 " + maxShares + "/12주</b>\n<size=8>" + (expanded ? "한도 확장 적용 ✓" : "전체 12주 한도") + "</size>", 0);
+                return;
+            }
+
+            if (id == "HIDDEN_LOSS_CONTROL")
+            {
+                int day = portfolio?.processedDay ?? 0;
+                bool hasNonBank = holdings.Any(h => h.companyId != "BANK" && (h.shares > 0 || h.estimatedAugmentBonus != 0));
+                bool activeNow = day >= 26 && hasNonBank;
+                float prog = day >= 26 ? 1f : Mathf.Clamp01(day / 26f);
+                string text = day >= 26
+                    ? (hasNonBank ? "<b>HIDDEN 구간</b>\n<size=8>손실20·수익50 ✓</size>" : "<b>HIDDEN 구간</b>\n<size=8>비은행 미보유</size>")
+                    : "<b>26일차 대기</b>\n<size=8>진행 " + day + "/26일</size>";
+                BuildSingleGaugeRow(row, "ConditionProgress", prog, activeNow, text, 0);
+                return;
+            }
+
+            if (id == "DOWNTURN_EXPLORER")
+            {
+                int entries = Math.Min(3, portfolio?.downturnEntries ?? 0);
+                bool completed = entries >= 3;
+                BuildSingleGaugeRow(row, "ConditionProgress", entries / 3f, completed,
+                    "<b>하락 진입 " + entries + "/3</b>\n<size=8>" + (completed ? "3회 수익 전환 완료 ✓" : "3회 도달 시 수익 전환") + "</size>", 0);
+                return;
+            }
+
+            if (id == LeverageRules.Id)
+            {
+                bool used = (portfolio?.leverageTurn ?? 0) > 0;
+                bool liquidated = portfolio?.leverageLiquidated == true;
+                string text = !used
+                    ? "<b>사용 대기</b>\n<size=8>게임당 1회 2배</size>"
+                    : liquidated
+                        ? "<b>" + portfolio.leverageCompany + "</b>\n<size=8>누적 -30% 강제 청산</size>"
+                        : "<b>" + portfolio.leverageCompany + "</b>\n<size=8>레버리지 2배 ✓</size>";
+                BuildSingleGaugeRow(row, "ConditionProgress", used ? 1f : 0f, used && !liquidated, text, 0);
+                return;
+            }
+
+            BuildSingleGaugeRow(row, "ConditionProgress", 1f, true, "<b>효과 적용 중</b>\n<size=8>조건 활성 ✓</size>", 0);
         }
 
-        private static void BuildEmptyAugmentProgressRow(RectTransform row, string id)
+        private static void BuildSingleGaugeRow(RectTransform row, string name, float progress, bool ready, string labelText, int index)
         {
-            var augmentName = UiKit.Label(row, StockRules.Category(id) + "\n" + StockRules.Name(id), 10, Palette.Text, TextAnchor.MiddleLeft, FontStyle.Bold);
-            UiKit.Place(augmentName.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, -2), new Vector2(130, 32));
-            const float gaugeSize = 38f;
-            const float firstItemTop = 42f;
-            var item = UiKit.Rect(row, "CompanyProgress_Empty");
+            var item = UiKit.Rect(row, name);
             item.anchorMin = new Vector2(0, 1); item.anchorMax = new Vector2(1, 1); item.pivot = new Vector2(0, 1);
-            item.offsetMin = new Vector2(0, -firstItemTop - gaugeSize); item.offsetMax = new Vector2(0, -firstItemTop);
+            const float gaugeSize = 38f;
+            const float firstGaugeCenter = 61f;
+            float itemTop = firstGaugeCenter - gaugeSize * .5f + index * 58f;
+            item.offsetMin = new Vector2(0, -itemTop - gaugeSize); item.offsetMax = new Vector2(0, -itemTop);
 
             var back = UiKit.Panel(item, "GaugeBack", new Color(0.08f, 0.07f, 0.06f, .95f));
             UiKit.Place(back.rectTransform, new Vector2(0, .5f), new Vector2(0, .5f), new Vector2(18, 0), new Vector2(gaugeSize, gaugeSize));
             back.sprite = ProgressRing; back.type = Image.Type.Simple; back.preserveAspect = true;
 
-            var fill = UiKit.Panel(item, "GaugeFill", new Color32(0x8A, 0x70, 0x43, 0xFF));
+            var fill = UiKit.Panel(item, "GaugeFill", ready ? new Color32(0x32, 0x91, 0xFF, 0xFF) : (progress > 0f ? new Color32(0xD6, 0xA9, 0x42, 0xFF) : new Color32(0x8A, 0x70, 0x43, 0xFF)));
             UiKit.Place(fill.rectTransform, new Vector2(0, .5f), new Vector2(0, .5f), new Vector2(18, 0), new Vector2(gaugeSize, gaugeSize));
             fill.sprite = ProgressRing; fill.type = Image.Type.Filled; fill.fillMethod = Image.FillMethod.Radial360;
-            fill.fillOrigin = 2; fill.fillClockwise = true; fill.fillAmount = 0f; fill.preserveAspect = true;
+            fill.fillOrigin = 2; fill.fillClockwise = true; fill.fillAmount = ready ? 1f : Mathf.Clamp01(progress); fill.preserveAspect = true;
 
-            var percent = UiKit.Label(item, "0%", 8, Palette.SubText, TextAnchor.MiddleCenter, FontStyle.Bold);
+            var percent = UiKit.Label(item, ready ? "✓" : Mathf.RoundToInt(Mathf.Clamp01(progress) * 100f) + "%", ready ? 16 : 8,
+                ready ? new Color32(0xB8, 0xE7, 0xFF, 0xFF) : (progress > 0f ? Palette.Text : Palette.SubText), TextAnchor.MiddleCenter, FontStyle.Bold);
             UiKit.Place(percent.rectTransform, new Vector2(0, .5f), new Vector2(0, .5f), new Vector2(18, 0), new Vector2(gaugeSize, gaugeSize));
 
-            var empty = UiKit.Label(item, "<b>진행 대기</b>\n<size=9>아직 조건 진행 전</size>", 10, Palette.Text, TextAnchor.MiddleLeft);
-            UiKit.Stretch(empty.rectTransform, 62, 4, 2, 4);
+            var text = UiKit.Label(item, labelText, 9, Palette.Text, TextAnchor.MiddleLeft);
+            UiKit.Stretch(text.rectTransform, 62, 2, 2, 2);
         }
 
         private static string AugmentProgressLine(string id, PortfolioHolding[] holdings)
         {
-            var active = (holdings ?? new PortfolioHolding[0]).Where(h => h.shares > 0).ToArray();
+            var all = holdings ?? new PortfolioHolding[0];
+            var active = all.Where(h => h.shares > 0).ToArray();
             if (id == "STEADY_BUY")
             {
                 var rows = active.OrderByDescending(v => v.shares).ThenBy(v => v.companyId).Take(2).ToArray();
@@ -1101,6 +1144,28 @@ namespace BlackWhale.UI.View
                 var rows = active.OrderByDescending(v => v.shares).ThenBy(v => v.companyId).Take(2).ToArray();
                 if (rows.Length == 0) return "아직 보유 전";
                 return string.Join("\n", rows.Select(h => h.companyId + "\n보유일 " + Math.Min(25, h.heldDays) + "/25" + (h.holdToEndReady ? " ✓" : " · 1턴 끝까지 보유 필요")));
+            }
+            if (id == "LONG_TERM")
+            {
+                var rows = active.OrderByDescending(v => v.heldDays).ThenBy(v => v.companyId).Take(2).ToArray();
+                if (rows.Length == 0) return "아직 보유 전";
+                return string.Join("\n", rows.Select(h => h.companyId + "\n보유일 " + Math.Min(10, h.heldDays) + "/10" + (h.heldDays >= 10 ? " ✓" : "")));
+            }
+            if (id == "DIVERSIFY")
+            {
+                int count = all.Count(h => h.shares >= 3);
+                return "3주+ 기업 " + Math.Min(3, count) + "/3" + (count >= 3 ? " ✓" : "");
+            }
+            if (id == "BIO_RESEARCH" || id == "SPACE_PIONEER")
+            {
+                string targetCo = id == "BIO_RESEARCH" ? "BIO" : "SPACE";
+                int shares = all.FirstOrDefault(h => h.companyId == targetCo)?.shares ?? 0;
+                return targetCo + " " + shares + "/15주" + (shares > StockRules.PersonalLimit ? " ✓" : "");
+            }
+            if (id == "CONCENTRATION")
+            {
+                int maxShares = all.Where(h => h.companyId != "BANK").Select(h => h.shares).DefaultIfEmpty(0).Max();
+                return "최대 " + maxShares + "/12주" + (maxShares > StockRules.PersonalLimit ? " ✓" : "");
             }
             return "효과 적용 중";
         }

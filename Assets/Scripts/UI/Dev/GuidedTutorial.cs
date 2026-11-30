@@ -100,6 +100,7 @@ namespace BlackWhale.UI.Dev
             Add("현금과 BANK 예금", "BANK의 <b>‘모두 매수’</b>를 눌러 빈 칸을 예금해 보세요. 아무것도 사지 않은 칸은 <b>현금 대기 상태</b>입니다. <color=#CC9966>BANK 수익은 BANK를 직접 매수한 칸에서만 발생합니다.</color>", () => Find("LiveOrder_BANK_0"), () => Shares("BANK") > 0);
             Add("30일차까지 진행", "30일차가 마감되면 <b>자동으로 시장을 공개</b>합니다. <color=#CC9966>‘실시간 매매 중’은 상태 표시이며 조기 마감 버튼이 아닙니다.</color> 남은 날짜는 연습에서 6배속으로 진행합니다.", () => Find("Timer"), () => Phase == Protocol.Reveal, speed: 6);
             Add("전체 시장 공개", "이제 <color=#D9C7A0>HIDDEN을 포함한 전체 차트가 공개</color>되었습니다. 참가자 색상별 매수·매도 구간을 비교하세요. 공개 단계에서는 새 거래를 할 수 없고, <color=#CC9966>차트 구간 수익률은 증강 적용 전 값</color>입니다.", () => Chart("Card_AI"));
+            Add("증강 진행도 · 적용 확인", "왼쪽 '내 증강' 칸에서 <b>원형 게이지와 체크(✓)</b>를 확인하세요. 매매·시장 공개·정산 중에도 <color=#D9C7A0>현재 증강의 조건 달성률</color>과 <color=#3291FF>실제 효과 적용 여부(✓)</color>를 바로 볼 수 있습니다.", () => Find("AugmentList"));
             Add("공개 결과 확인 완료", "오른쪽 <b>‘완료’</b>를 누르면 실제 정산으로 넘어갑니다. 전원이 완료하거나 <b>10초</b>가 지나면 정산합니다. 설명을 읽는 동안은 <color=#D9C7A0>연습 타이머가 멈춰 있습니다.</color>", () => Find("PhaseComplete"), () => Phase == Protocol.Result);
             Add("이번 라운드 정산", "실제 보유한 날의 일별 변동과 증강을 적용한 <b>최종 손익</b>입니다. 차트가 +20%에서 +25%로 움직였다면 그날의 변동은 <color=#D9C7A0>+5%p</color>입니다. 투자한 칸의 배정 금액에 적용합니다.", () => Find("LiveFeatureContent"));
             Add("라운드 마무리", "<b>‘정산 확인 · 완료’</b>를 눌러보세요. 정산된 자산을 다음 라운드로 넘기고 <color=#CC9966>보유 주식·예금은 초기화</color>합니다. <b>4라운드</b>에는 증강 교체, <b>5라운드</b>에는 계좌 교환 턴이 있습니다.", () => Find("CompleteResult"), () => Phase == Protocol.Ended);
