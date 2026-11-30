@@ -72,6 +72,30 @@ namespace BlackWhale.UI.Dev
                     controller.ChooseAugment(strategy.SelectAugment(view), strategy.RankStockCompanies(view, s).FirstOrDefault() ?? "AI");
                 return;
             }
+            if (s.stockSystem && s.phase == DrawRules.Phase)
+            {
+                // [실험] 그리기 턴: 그럴듯한 그래프를 한 장 그려 낸다.
+                if (s.draw?.submittedIds?.Contains(controller.LocalPlayerId) != true && !controller.Store.HasPending(DrawRules.Submit))
+                { controller.SubmitDrawing(DrawRules.AutoDrawing(unchecked(seed * 7919 + s.turn * 131))); since = now; }
+                return;
+            }
+            if (s.stockSystem && s.phase == DrawRules.VotePhase)
+            {
+                // [실험] 그림 투표: 내 그림이 아닌 것 중 표가 가장 많은 그림(몰표 = 적중 코인)에, 없으면 아무거나.
+                if (string.IsNullOrEmpty(view.drawVote) && s.draw?.votedIds?.Contains(controller.LocalPlayerId) != true && !controller.Store.HasPending(DrawRules.Vote) && s.draw?.cards?.Length > 0)
+                {
+                    var mine = view.drawing == null || view.drawing.Length == 0 ? null : DrawRules.VisiblePart(view.drawing);
+                    var options = s.draw.cards.Select((c, i) => new { c.label, count = s.draw.voteCounts?.Length > i ? s.draw.voteCounts[i] : 0, own = mine != null && c.points.SequenceEqual(mine) })
+                        .Where(o => !o.own).ToArray();
+                    if (options.Length > 0)
+                    {
+                        int best = options.Max(o => o.count);
+                        var top = options.Where(o => o.count == best).ToArray();
+                        controller.VoteDrawing(top[Math.Abs(seed * 31 + s.turn) % top.Length].label); since = now;
+                    }
+                }
+                return;
+            }
             if (s.stockSystem && s.phase == Protocol.Selection)
             {
                 if (!controller.CanDraftShares()) return;
@@ -94,6 +118,9 @@ namespace BlackWhale.UI.Dev
             if (s.stockSystem && s.phase == Protocol.Investment)
             {
                 if (controller.Store.HasPending(StockRules.Position)) return;
+                // [실험] 풀베팅: 크게 오를 것 같은 보유 기업이 보이면 레버리지를 건다(게임당 한 번).
+                if (!s.swapTurn && !controller.Store.HasPending(LeverageRules.Use) && strategy.LeverageTarget(view, s) is string lever)
+                { controller.UseLeverage(lever); since = now; return; }
                 foreach (var id in strategy.RankStockCompanies(view, s))
                 {
                     var holding = view.portfolio.holdings.FirstOrDefault(v => v.companyId == id);
@@ -102,6 +129,13 @@ namespace BlackWhale.UI.Dev
                     var company = view.companies.FirstOrDefault(c => c.companyId == id);
                     if (supply == null || company == null) continue;
                     var days = InformationWindowRules.KnownDays(company);
+                    // [실험] 그리기 턴: 아는 날이 어떤 그림과 맞으면 그 그림대로 움직일 거라고 보고 나머지 날을 채운다(내 그림이면 결말까지).
+                    if (s.draw?.active == true && s.draw.winnerLabel != null)
+                    {
+                        var winner = s.draw.cards?.FirstOrDefault(c => c.label == s.draw.winnerLabel);
+                        bool mineWon = view.drawing != null && winner != null && DrawRules.VisiblePart(view.drawing).SequenceEqual(winner.points);
+                        days = DrawRules.WithDrawing(days, id, mineWon ? view.drawing : null, winner == null ? null : new[] { winner }, s.draw.amplifyPercent);
+                    }
                     int day = view.portfolio.processedDay;
                     int? next = days.Skip(day + 1).FirstOrDefault(v => v.HasValue);
                     int max = holding.activeShares + view.portfolio.AvailableToBuy(supply);

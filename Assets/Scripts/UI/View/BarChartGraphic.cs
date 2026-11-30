@@ -56,26 +56,12 @@ namespace BlackWhale.UI.View
             SetVerticesDirty();
         }
 
+        // 미열람 꼬리 구간은 음영만 남기고 'hidden' 글자는 표시하지 않는다(오른쪽 % 눈금과 겹치지 않게).
         private bool _hiddenTail;
-        private Text _hiddenTailLabel;
         public void SetHiddenTail(bool visible)
         {
             if (_hiddenTail == visible) return;
             _hiddenTail = visible;
-            if (visible && _hiddenTailLabel == null)
-            {
-                _hiddenTailLabel = UiKit.Label(transform, "hidden", 14, Palette.SubText, TextAnchor.MiddleCenter, FontStyle.Bold);
-                _hiddenTailLabel.name = "HiddenTailLabel";
-                _hiddenTailLabel.raycastTarget = false;
-                _hiddenTailLabel.resizeTextForBestFit = true;
-                _hiddenTailLabel.resizeTextMinSize = 8;
-                _hiddenTailLabel.resizeTextMaxSize = 14;
-                _hiddenTailLabel.rectTransform.anchorMin = new Vector2(26f / DayAxis.Count, 0);
-                _hiddenTailLabel.rectTransform.anchorMax = Vector2.one;
-                _hiddenTailLabel.rectTransform.offsetMin = Vector2.zero;
-                _hiddenTailLabel.rectTransform.offsetMax = Vector2.zero;
-            }
-            if (_hiddenTailLabel != null) _hiddenTailLabel.gameObject.SetActive(visible);
             SetVerticesDirty();
         }
 
@@ -144,13 +130,22 @@ namespace BlackWhale.UI.View
         }
 
         // 세로축 % 눈금: 가로 보조선 위치에 '+2%', '0%', '-1%'처럼 0일차 대비 수익률을 글자로 붙인다.
+        // 차트 높이에 맞춰 눈금 수를 줄여서, 글자끼리 항상 일정 간격(AxisLabelMinGap 이상)으로 떨어지게 한다.
         public const int AxisTickCount = 5;
+        public const float AxisLabelHeight = 12f, AxisLabelMinGap = 20f;
         private RectTransform _axisLabelRoot;
         private string _axisKey;
+        private int AxisTickBudget()
+        {
+            float h = rectTransform.rect.height;
+            if (h <= 0) return AxisTickCount;
+            return Mathf.Clamp(Mathf.FloorToInt(h / AxisLabelMinGap) + 1, 2, AxisTickCount);
+        }
         private void RefreshAxisLabels()
         {
-            var ticks = _verticalRange.AxisTicks(AxisTickCount);
-            string key = string.Join(",", ticks) + "|" + _verticalRange.MinBps + "|" + _verticalRange.MaxBps;
+            float h = rectTransform.rect.height;
+            var ticks = _verticalRange.AxisTicks(AxisTickBudget());
+            string key = string.Join(",", ticks) + "|" + _verticalRange.MinBps + "|" + _verticalRange.MaxBps + "|" + Mathf.RoundToInt(h);
             if (key == _axisKey) return;
             _axisKey = key;
             if (_axisLabelRoot == null)
@@ -159,15 +154,18 @@ namespace BlackWhale.UI.View
                 UiKit.Stretch(_axisLabelRoot);
             }
             UiKit.Clear(_axisLabelRoot);
+            float half = AxisLabelHeight * .5f;
             foreach (int tick in ticks)
             {
                 float f = (float)_verticalRange.Fraction(tick);
-                bool nearTop = f > .85f;
+                // 글자 가운데를 눈금선에 맞추되, 차트 위·아래 밖으로 나가지 않게 안쪽으로 붙인다.
+                float y = h > 0 ? Mathf.Clamp(f * h, half + 1, h - half - 1) : f * h;
                 var label = UiKit.Label(_axisLabelRoot, DisplayFormat.Percent(tick), 9,
-                    tick == 0 ? (Color)ZeroColor : Palette.SubText, nearTop ? TextAnchor.UpperRight : TextAnchor.LowerRight);
+                    tick == 0 ? (Color)ZeroColor : Palette.SubText, TextAnchor.MiddleRight);
                 label.name = "AxisTick_" + tick;
+                label.raycastTarget = false;
                 label.horizontalOverflow = HorizontalWrapMode.Overflow;
-                UiKit.Place(label.rectTransform, new Vector2(1, f), new Vector2(1, nearTop ? 1 : 0), new Vector2(-2, nearTop ? -1 : 1), new Vector2(48, 12));
+                UiKit.Place(label.rectTransform, new Vector2(1, 0), new Vector2(1, .5f), new Vector2(-2, y), new Vector2(48, AxisLabelHeight));
             }
         }
 
@@ -248,6 +246,7 @@ namespace BlackWhale.UI.View
         protected override void OnRectTransformDimensionsChange()
         {
             base.OnRectTransformDimensionsChange();
+            if (_axisKey != null) RefreshAxisLabels(); // 높이가 바뀌면 눈금 수·위치 다시 계산
             if (_fillMarkerRoot != null && fills.Length > 0)
             {
                 RebuildFillMarkers();

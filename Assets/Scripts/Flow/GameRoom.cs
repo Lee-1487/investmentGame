@@ -302,6 +302,7 @@ namespace BlackWhale.Flow
             if (command.type.StartsWith("DEV_", StringComparison.Ordinal)) return ExecuteDeveloperCommand(member.Id, command, now);
             if (StockMode && (command.type == "SUBMIT_INVESTMENT" || command.type == "SAVE_TRADE_PLAN" && phase != Protocol.Info))
                 return CommandResult.Fail(command, "WRONG_PHASE");
+            if (StockMode && IsDrawCommand(command.type)) return ExecuteDrawCommand(member.Id, command, now);
             if (StockMode && IsStockCommand(command.type)) return ExecuteStockCommand(member.Id, command, now);
             if (StockMode && (command.type == "SELECT_COMPANY" || command.type == "SUBMIT_BID" || command.type == "SELECT_ABILITY"))
                 return CommandResult.Fail(command, "USE_STOCK_DRAFT");
@@ -364,7 +365,7 @@ namespace BlackWhale.Flow
                     Enter(Protocol.AbilitySelection, 0, settings.AbilitySelectionSeconds ?? 0);
                     foreach (var m in members) SendView(m.Id);
                 }
-                else { BeginTurn(0); if (StockMode && SwapRules.StartTurn > 1) SkipToTurn(SwapRules.StartTurn); }
+                else { BeginTurn(0); if (StockMode && PreviewStartTurn > 1) SkipToTurn(PreviewStartTurn); }
                 return Success(command);
             }
             if (command.type == "SELECT_ABILITY")
@@ -490,11 +491,13 @@ namespace BlackWhale.Flow
             phase = Protocol.Info;
             market.BeginTurn(Context(), ids);
             if (StockMode && SwapRules.IsSwapTurn(turn) && market is ISwapMarket swapMarket) swapMarket.ConfigureSwap(initialOrder);
+            BeginDrawTurn();
             information.GrantTurnCoins(Context(), ids);
-            if (StockMode) WindowInfo.PrepareRandomInformation(Context());
+            if (StockMode) PrepareTurnInformation(); // [실험] 그리기 턴은 공개 힌트 없음
             progression?.BeginTurn(Context());
             if (StockMode && (turn == 1 || turn == 4))
             { Stock.BeginAugmentSelection(); Enter(StockRules.AugmentPhase, now, settings.AbilitySelectionSeconds ?? 20); }
+            else if (StockMode) EnterInfoOrDraw(now);
             else Enter(progression != null && (turn == 3 || turn == 6 || turn == 9) ? Protocol.Auction : Protocol.Info,
                 now, progression != null && (turn == 3 || turn == 6 || turn == 9) ? 15 : settings.InfoSeconds);
             foreach (Member member in members) SendView(member.Id);
@@ -545,8 +548,12 @@ namespace BlackWhale.Flow
             {
                 int day = Math.Min(30, (int)Math.Floor((now - phaseEnd + 30 * lobbySettings.daySeconds) / lobbySettings.daySeconds));
                 if (Stock.ProcessedDay < day) {
+                    int liquidated = (market as ILeverageMarket)?.LiquidatedThisTurn ?? 0;
                     while (Stock.ProcessedDay < day) Stock.SimulateDay();
+                    // [실험] 풀베팅: 강제 청산이 나면 보유 현황과 "누군가 청산" 알림을 모두에게 바로 보낸다.
+                    // (내 화면이 "내가 청산됐다"를 알 수 있게 개인 화면을 먼저 보낸다)
                     SendAllViews();
+                    if (((market as ILeverageMarket)?.LiquidatedThisTurn ?? 0) != liquidated) PublishState();
                 }
             }
         }
@@ -648,7 +655,9 @@ namespace BlackWhale.Flow
         private void NextPhase(double now)
         {
             if (StockMode && phase == StockRules.AugmentPhase)
-            { Stock.CompleteAugmentSelection(); Enter(Protocol.Info, now, settings.InfoSeconds); SendAllViews(); return; }
+            { Stock.CompleteAugmentSelection(); EnterInfoOrDraw(now); SendAllViews(); return; }
+            if (StockMode && phase == DrawRules.Phase) { CompleteDrawPhase(now); return; }
+            if (StockMode && phase == DrawRules.VotePhase) { CompleteVotePhase(now); return; }
             switch (phase)
             {
                 case Protocol.AbilitySelection:
@@ -730,6 +739,9 @@ namespace BlackWhale.Flow
                 swapTurn = SwapActive, swapControllerIds = SwapActive ? (string[])initialOrder.Clone() : new string[0],
                 swapAccountIds = SwapActive ? initialOrder.Select(Account).ToArray() : new string[0],
                 swapTurns = StockMode ? (int[])SwapRules.Turns.Clone() : new int[0], swapBonusPercent = SwapRules.BonusPercent,
+                draw = DrawState(),
+                leverageCount = StockMode && market is ILeverageMarket lever ? lever.LeveragedThisTurn : 0,
+                liquidationCount = StockMode && market is ILeverageMarket levered ? levered.LiquidatedThisTurn : 0,
                 shareMarket = StockMode && turn > 0 ? Stock.GetShareMarket() : new CompanyShareState[0],
                 liveAssets = StockMode && turn > 0
                     ? (phase == Protocol.Result || phase == Protocol.Ended
@@ -762,6 +774,7 @@ namespace BlackWhale.Flow
                             dailyChangesBps = source.GetWindow(turn, company.companyId, 1, Stock.ProcessedDay),
                             dailyOpenBps = source.GetOpenWindow(turn, company.companyId, 1, Stock.ProcessedDay) } }).ToArray();
             }
+            DecorateDrawView(player, view);
             Send(player, new ServerMessage { type = "PLAYER_VIEW", playerView = view });
         }
         private void PublishState() {
@@ -793,7 +806,8 @@ namespace BlackWhale.Flow
                     lobbySettings = input.payload.lobbySettings?.Copy(),
                     augmentId = input.payload.augmentId,
                     shareOrders = input.payload.shareOrders?.Select(v => v == null ? null : new ShareOrder { companyId = v.companyId, targetShares = v.targetShares }).ToArray(),
-                    seatPreferences = (string[])input.payload.seatPreferences?.Clone() } };
+                    seatPreferences = (string[])input.payload.seatPreferences?.Clone(),
+                    drawing = (int[])input.payload.drawing?.Clone(), drawLabel = input.payload.drawLabel } };
         }
         private static CommandResult Copy(CommandResult input)
         {
@@ -829,6 +843,9 @@ namespace BlackWhale.Flow
                     { writer.Write(v != null); if (v != null) { writer.Write(v.companyId ?? ""); writer.Write(v.targetShares); } }
                     writer.Write(c.payload.seatPreferences?.Length ?? -1);
                     if (c.payload.seatPreferences != null) foreach (var seat in c.payload.seatPreferences) writer.Write(seat ?? "");
+                    writer.Write(c.payload.drawLabel ?? "");
+                    writer.Write(c.payload.drawing?.Length ?? -1);
+                    if (c.payload.drawing != null) foreach (int point in c.payload.drawing) writer.Write(point);
                     writer.Write(c.payload.investments?.Length ?? -1);
                     if (c.payload.investments != null) foreach (Investment i in c.payload.investments)
                     {

@@ -172,6 +172,13 @@ namespace BlackWhale.UI.State
             Send(StockRules.Position, new CommandPayload { shareOrders = new[] { new ShareOrder { companyId = company, targetShares = target } } });
             return CommandStatus.Sent;
         }
+        /// <summary>[실험] 풀베팅: 이 기업에 레버리지 ×2를 건다(게임당 한 번).</summary>
+        public CommandStatus UseLeverage(string company)
+        {
+            if (!HasCurrentPlayerView || !LeverageRules.CanUse(Store.Public, Store.View?.portfolio, company)) return Block(ErrorCodes.WrongPhase);
+            if (Store.HasPending(LeverageRules.Use)) return CommandStatus.AlreadyPending;
+            Send(LeverageRules.Use, new CommandPayload { companyId = company }); return CommandStatus.Sent;
+        }
         public CommandStatus PassStockDraft()
         {
             if (!CanDraftShares()) return Block(ErrorCodes.WrongPhase);
@@ -191,6 +198,22 @@ namespace BlackWhale.UI.State
             int slot = Array.IndexOf(Store.View.portfolio.candidates ?? Array.Empty<string>(), id);
             if (slot < 0 || Store.View.portfolio.candidateRerolled?.ElementAtOrDefault(slot) == true) return Block("AUGMENT_ALREADY_REROLLED");
             Send(StockRules.Reroll, new CommandPayload { augmentId = id }); return CommandStatus.Sent;
+        }
+        /// <summary>[실험] 그리기 턴: 그림 제출(마감 전에는 다시 보내서 바꿀 수 있다).</summary>
+        public CommandStatus SubmitDrawing(int[] points)
+        {
+            if (Store.Public?.phase != DrawRules.Phase || Store.Public.paused) return Block(ErrorCodes.WrongPhase);
+            if (!DrawRules.IsValid(points)) return Block(ErrorCodes.InvalidRequest);
+            if (Store.HasPending(DrawRules.Submit)) return CommandStatus.AlreadyPending;
+            Send(DrawRules.Submit, new CommandPayload { drawing = (int[])points.Clone() }); return CommandStatus.Sent;
+        }
+        /// <summary>[실험] 그리기 턴: 진짜가 될 그림에 투표(내 그림 제외, 마감 전에는 바꿀 수 있다).</summary>
+        public CommandStatus VoteDrawing(string label)
+        {
+            if (Store.Public?.phase != DrawRules.VotePhase || Store.Public.paused) return Block(ErrorCodes.WrongPhase);
+            if (string.IsNullOrEmpty(label)) return Block(ErrorCodes.InvalidRequest);
+            if (Store.HasPending(DrawRules.Vote)) return CommandStatus.AlreadyPending;
+            Send(DrawRules.Vote, new CommandPayload { drawLabel = label }); return CommandStatus.Sent;
         }
         public CommandStatus UseDraftPriority()
         {
@@ -225,6 +248,9 @@ namespace BlackWhale.UI.State
         public bool CanCompleteStep()
         {
             var s = Store.Public;
+            // [실험] 그리기 턴: 개발자 모드에서도 내 그림 제출·투표 전에는 '다음 단계'로 건너뛰지 않는다(봇이 끝나면 바로 진행됨).
+            if (s?.stockSystem == true && s.phase == DrawRules.Phase && s.draw?.submittedIds?.Contains(LocalPlayerId) != true) return false;
+            if (s?.stockSystem == true && s.phase == DrawRules.VotePhase && s.draw?.votedIds?.Contains(LocalPlayerId) != true) return false;
             if (s?.developerMode == true && s.stockSystem)
                 return IsHost && !s.paused && s.phase != Protocol.Lobby && s.phase != Protocol.Ended && !Store.HasPending("DEV_NEXT");
             if (s?.stockSystem == true && s.phase == Protocol.Investment)

@@ -36,6 +36,10 @@ namespace BlackWhale.Shared
         public ShareOrder[] shareOrders;
         public string augmentId;
         public LobbySettings lobbySettings;
+        /// <summary>[실험] 그리기 턴: 0~30일 그림(DrawRules.Scale 기준).</summary>
+        public int[] drawing;
+        /// <summary>[실험] 그리기 턴 투표: 고른 그림 이름(A~D).</summary>
+        public string drawLabel;
     }
     [Serializable] public sealed class LobbySettings
     {
@@ -126,6 +130,10 @@ namespace BlackWhale.Shared
         public string[] swapControllerIds, swapAccountIds;
         public int[] swapTurns;
         public int swapBonusPercent;
+        /// <summary>[실험] 그리기 턴 상태. 그리기 턴이 아니면 active = false.</summary>
+        public DrawTurnState draw;
+        /// <summary>[실험] 풀베팅: 이번 턴에 레버리지를 건 사람 수, 강제 청산된 사람 수(누구인지는 숨김).</summary>
+        public int leverageCount, liquidationCount;
     }
     [Serializable] public sealed class VisibleBundle
     {
@@ -167,6 +175,10 @@ namespace BlackWhale.Shared
         public AuctionState auction;
         public string[] inventory;
         public PortfolioState portfolio;
+        /// <summary>[실험] 그리기 턴: 내가 그린(또는 자동으로 그려진) 그림 전체 0~30일. 나에게만 보낸다.</summary>
+        public int[] drawing;
+        /// <summary>[실험] 그리기 턴: 내가 투표한 그림(A~D), 안 했으면 null.</summary>
+        public string drawVote;
     }
     [Serializable] public sealed class ReturnPoint { public int turn, returnBps; }
     [Serializable] public sealed class ScoreRow

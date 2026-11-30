@@ -111,6 +111,10 @@ namespace BlackWhale.UI.View
         private Text _turnNoticeText;
         private Image _turnNoticeBackground;
         private string _lastPublicSelector = "";
+        // [실험] 풀베팅 알림: 이번 턴에 본 레버리지·청산 수, 일차 알림 대신 보여 줄 남은 횟수
+        private string _leverageKey = "";
+        private int _lastLeverageCount, _lastLiquidationCount, _leverageAlertDays;
+        private string _leverageAlert = "";
         private Button _doneButton;
         private Button _developerTimer, _developerPrevious, _developerReset;
         private Button _pauseButton;
@@ -188,6 +192,7 @@ namespace BlackWhale.UI.View
             BuildTimer();
             BuildBanner();
             BuildSwapRibbon();
+            BuildDrawButton();
             _urgency = null; // 주변 테두리 효과(마감 10초 전 붉은 가장자리)는 쓰지 않음
             BuildOverlays();
             BuildTurnIndicator();
@@ -464,6 +469,28 @@ namespace BlackWhale.UI.View
             if (_swapText.text != text) { _swapText.text = text; FitUnderline(_swapLine, _swapText); }
         }
 
+        // [실험] 그리기 턴: 정보 탐색·실시간 매매 중 그림 4장을 다시 여는 버튼
+        private Button _drawButton;
+        private void BuildDrawButton()
+        {
+            _drawButton = UiKit.Button(ScreenRect, "당선 그림 다시 보기", 13, Palette.Maroon, Palette.MaroonText,
+                () => DrawFx.Winner(FxLayer, Store.Public?.draw, Store.View?.drawing, Store.View?.drawVote, false));
+            _drawButton.name = "DrawGalleryButton";
+            UiKit.Place((RectTransform)_drawButton.transform, new Vector2(.5f, 1), new Vector2(.5f, 1), new Vector2(0, -6), new Vector2(190, 26));
+            _drawButton.gameObject.SetActive(false);
+        }
+        private void RefreshDrawButton()
+        {
+            var s = Store.Public;
+            bool show = s?.draw?.active == true && s.draw.cards?.Length > 0 && (s.phase == Protocol.Info || s.phase == Protocol.Investment);
+            if (_drawButton != null && _drawButton.gameObject.activeSelf != show) _drawButton.gameObject.SetActive(show);
+        }
+        private string PlayerName(string id)
+        {
+            var p = Store.Public?.players?.FirstOrDefault(x => x.playerId == id);
+            return p == null || string.IsNullOrEmpty(p.displayName) ? id : p.displayName + "(" + id + ")";
+        }
+
         private void BuildOverlays()
         {
             // 암전 + 팝업
@@ -570,6 +597,7 @@ namespace BlackWhale.UI.View
             _infoPage.Refresh();
             RefreshTurnIndicator();
             RefreshSwapRibbon();
+            RefreshDrawButton();
             var ability = LiveScreenModels.AbilityId(Store.View?.ability?.selectedId);
             _abilityTitle.text = s?.stockSystem == true ? (s.swapTurn ? SwapRules.ActingAccount(s, _c.LocalPlayerId) + " 증강" : "내 증강") : "내 고유능력";
             _abilityLabel.text = (AbilityCatalog.Get(ability)?.Name ?? "선택 대기") + "\n<size=11>클릭하여 상태 보기</size>";
@@ -578,6 +606,37 @@ namespace BlackWhale.UI.View
             else if (_augmentList != null && _augmentList.childCount > 0) { UiKit.Clear(_augmentList); _augmentKey = null; }
             UpdateTimer();
             _renderedPublic = Store.Public; _renderedView = Store.View;
+        }
+
+        /// <summary>[실험] 풀베팅: 누가 걸었는지는 숨기고 "누군가 걸었다 / 청산당했다"만 모두에게 알린다.</summary>
+        private void DetectLeverage(PublicState s)
+        {
+            string key = s.turn + "|" + s.developerRevision;
+            if (key != _leverageKey) { _leverageKey = key; _lastLeverageCount = s.leverageCount; _lastLiquidationCount = s.liquidationCount; _leverageAlertDays = 0; _mineLeverageAnnouncedTurn = 0; return; }
+            if (s.phase != Protocol.Investment) return;
+            var p = Store.View?.portfolio;
+            string message = null;
+            if (s.liquidationCount > _lastLiquidationCount)
+                message = p != null && p.leverageTurn == s.turn && p.leverageLiquidated && !s.swapTurn
+                    ? Palette.BadText("<b>강제 청산!</b>") + " 내 레버리지가 -30%에 닿아 " + p.leverageCompany + " 주식이 모두 팔렸습니다."
+                    : Palette.BadText("<b>누군가의 레버리지가 강제 청산되었다!</b>");
+            else if (s.leverageCount > _lastLeverageCount)
+                message = !s.swapTurn && MineJustLevered(s, p)
+                    ? "<color=#FF6B6B><b>레버리지 ×2</b></color>를 걸었습니다. 누적 -30%가 되면 강제 청산됩니다."
+                    : "<color=#FF6B6B><b>누군가 레버리지를 걸었다!</b></color> 이번 턴 누군가의 수익과 손실이 2배가 됩니다.";
+            _lastLeverageCount = s.leverageCount; _lastLiquidationCount = s.liquidationCount;
+            if (message == null) return;
+            _leverageAlert = message; _leverageAlertDays = 1;
+            ShowBannerAlways(message); UiSound.Play(UiSound.Kind.Turn);
+        }
+        private int _mineLeverageAnnouncedTurn;
+        /// <summary>방금 늘어난 레버리지가 내 것인지: 보낸 명령이 아직 처리 중이거나, 내 포트폴리오에 이번 턴 레버리지가 처음 보이면 내 것.</summary>
+        private bool MineJustLevered(PublicState s, PortfolioState p)
+        {
+            if (_mineLeverageAnnouncedTurn == s.turn) return false;
+            bool mine = Store.HasPending(LeverageRules.Use) || p != null && p.leverageTurn == s.turn && !string.IsNullOrEmpty(p.leverageCompany);
+            if (mine) _mineLeverageAnnouncedTurn = s.turn;
+            return mine;
         }
 
         private void DetectNotifications()
@@ -607,7 +666,12 @@ namespace BlackWhale.UI.View
                     else if (s.phase != Protocol.Lobby && s.phase != Protocol.Ended && s.phase != Protocol.Result)
                         PhaseTransitionFx.Play(FullFxLayer, (s.stockSystem ? s.turn + "/" + s.totalTurns : s.turn.ToString()) + "턴", PhaseNames.ForState(s));
                     if (s.phase == Protocol.Info || s.phase == Protocol.Reveal) ShowPage(1);
-                    if (s.phase == Protocol.Lobby || s.phase == Protocol.Selection || s.phase == StockRules.AugmentPhase || s.phase == Protocol.Investment || s.phase == Protocol.Result) ShowPage(0);
+                    if (s.phase == Protocol.Lobby || s.phase == Protocol.Selection || s.phase == StockRules.AugmentPhase || s.phase == DrawRules.Phase || s.phase == DrawRules.VotePhase || s.phase == Protocol.Investment || s.phase == Protocol.Result) ShowPage(0);
+                    // [실험] 그리기 턴: 정보 탐색 시작에 투표 결과 발표(동점이면 룰렛), 시장 공개 때 정답 발표(내 그림·공개 주가가 도착한 뒤에 띄움)
+                    if (s.draw?.active == true && s.phase == Protocol.Info)
+                        DelayedAction.Run(FxLayer, 0.7f, () => DrawFx.Winner(FxLayer, Store.Public?.draw, Store.View?.drawing, Store.View?.drawVote, true));
+                    if (s.draw?.revealed == true && s.phase == Protocol.Reveal)
+                        DelayedAction.Run(FxLayer, 0.8f, () => DrawFx.Reveal(FxLayer, Store.Public?.draw, Store.Revealed, _c.LocalPlayerId, PlayerName));
                 }
                 if (s.phase == Protocol.Selection && s.currentPlayerId != _lastSelector)
                 {
@@ -626,8 +690,11 @@ namespace BlackWhale.UI.View
                         if (s.publicSelectionPlayerId == _c.LocalPlayerId) ShowPage(1);
                     }
                 }
-                if (contextChanged && day.HasValue && !s.swapTurn) // 교환 턴에는 일차 알림 대신 교환 턴 안내 띠를 계속 보여 준다
+                if (contextChanged && day.HasValue && !s.swapTurn && _leverageAlertDays > 0 && s.phase == Protocol.Investment)
+                { _leverageAlertDays--; ShowBannerAlways(_leverageAlert); } // 레버리지 알림이 다음 일차 알림에 바로 지워지지 않게 한 번 더 보여 준다
+                else if (contextChanged && day.HasValue && !s.swapTurn) // 교환 턴에는 일차 알림 대신 교환 턴 안내 띠를 계속 보여 준다
                     ShowBanner("<b>" + s.turn + "턴 · 현재 " + day.Value + "일차</b> 주가 공개");
+                DetectLeverage(s);
                 _lastDay = day;
             }
 
@@ -895,7 +962,11 @@ namespace BlackWhale.UI.View
             string label = done ? "완료함 · 대기 중"
                 : s.phase == Protocol.Investment ? (Store.OrderLocked ? "다른 참가자 대기" : s.stockSystem ? "실시간 매매 중" : "주문 확정 시 진행")
                 : s.phase == Protocol.Selection ? (s.stockSystem ? "매수 완료 시 진행" : "선택 시 자동 진행")
+                : s.phase == DrawRules.Phase ? "모두 제출 시 진행"
+                : s.phase == DrawRules.VotePhase ? "모두 투표 시 진행"
                 : "완료";
+            if (!can && s.phase == DrawRules.Phase && !done) label = "그림 제출 시 진행";
+            if (!can && s.phase == DrawRules.VotePhase && !done) label = "투표 시 진행";
             if (s.developerMode && can) label = s.stockSystem && s.phase == Protocol.Investment ? "확인 · 다음 일차" : "확인 · 다음 단계";
             _doneButton.name = developer ? "DeveloperNext" : s.stockSystem && s.phase == Protocol.Investment ? "LiveTradingStatus" : "PhaseComplete";
             UiKit.SetButton(_doneButton, label, can, can ? Palette.Accent : Palette.Disabled, can ? Color.white : Palette.DisabledText);
@@ -1378,7 +1449,8 @@ namespace BlackWhale.UI.View
     internal sealed class RankSlot
     {
         private readonly int _index;
-        private readonly Image _border, _icon, _iconFrame;
+        private readonly Image _frame, _border, _inner, _icon, _iconFrame;
+        public static readonly Color MineFrame = new Color32(0xFF, 0x3B, 0x3B, 0xFF); // 내 칸 = 빨간 테두리
         private readonly Text _text, _assets, _rank, _rankDelta;
         private readonly RectTransform _rt;
         private RankRow _row;
@@ -1391,11 +1463,13 @@ namespace BlackWhale.UI.View
         {
             _index = index;
             var bg = UiKit.Panel(column, "RankSlot" + (index + 1), Palette.CardBorder, rounded: true, raycast: true);
+            _frame = bg;
             _rt = bg.rectTransform;
             UiKit.Place(_rt, new Vector2(0.5f, 1), new Vector2(0.5f, 1), PositionOf(index), new Vector2(140, 66));
             _border = UiKit.Panel(_rt, "Fill", Palette.Card, rounded: true);
             UiKit.Stretch(_border.rectTransform, 2, 2, 2, 2);
             var inner = UiKit.Panel(_rt, "Inner", Color.clear);
+            _inner = inner;
             UiKit.Stretch(inner.rectTransform, 2, 2, 2, 2);
 
             // 얼굴 아이콘(플레이어 색으로 물든 도트 얼굴) + 어두운 받침
@@ -1465,8 +1539,12 @@ namespace BlackWhale.UI.View
             string dot = "<color=#" + ColorUtility.ToHtmlStringRGB(Palette.Player(row.PlayerId)) + ">●</color> ";
             _text.text = dot + (string.IsNullOrEmpty(row.Name) ? row.PlayerId : row.Name)
                 + (row.Connected ? "" : " " + Palette.BadText("<size=10>끊김</size>"));
+            // 나는 빨간 테두리(조금 더 두껍게)로 표시한다.
             bool mine = row.PlayerId == localPlayerId;
-            _rt.GetComponent<Image>().color = mine ? Palette.Player(localPlayerId) : Palette.CardBorder;
+            _frame.color = mine ? MineFrame : Palette.CardBorder;
+            float edge = mine ? 3 : 2;
+            UiKit.Stretch(_border.rectTransform, edge, edge, edge, edge);
+            UiKit.Stretch(_inner.rectTransform, edge, edge, edge, edge);
             _border.color = Palette.Card;
             if (row.LiveAssets.HasValue)
             {
