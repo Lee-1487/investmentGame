@@ -96,7 +96,7 @@ namespace BlackWhale.UI.State
                 stockSystem = s.stockSystem, totalTurns = s.totalTurns, draftOrder = (string[])s.draftOrder?.Clone(),
                 shareMarket = s.shareMarket?.Select(c => new CompanyShareState { companyId = c.companyId, totalShares = c.totalShares, fills = c.fills?.ToArray(),
                     owners = c.owners?.Select(p => new ShareOwner { playerId = p.playerId, shares = p.shares, reserved = p.reserved }).ToArray() }).ToArray(),
-                liveAssets = s.liveAssets?.Select(a => new LiveAssetRow { playerId = a.playerId, totalAssets = a.totalAssets }).ToArray(),
+                liveAssets = s.liveAssets?.Select(a => new LiveAssetRow { playerId = a.playerId, totalAssets = a.totalAssets, startingAssets = a.startingAssets, turnReturnBps = a.turnReturnBps }).ToArray(),
                 swapTurn = s.swapTurn, swapControllerIds = (string[])s.swapControllerIds?.Clone(), swapAccountIds = (string[])s.swapAccountIds?.Clone(),
                 swapTurns = (int[])s.swapTurns?.Clone(), swapBonusPercent = s.swapBonusPercent,
                 draw = DrawRules.Copy(s.draw),

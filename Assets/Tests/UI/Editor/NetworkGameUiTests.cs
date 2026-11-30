@@ -28,6 +28,76 @@ namespace BlackWhale.UI.Tests
     public class NetworkGameUiTests
     {
         [UnityTest]
+        public IEnumerator SwapKeepsPlayerColorsAndRanksControlledAccountLossRates()
+        {
+            var client = new PlanningClient(); var controller = new GameClientController(client);
+            var canvas = new GameObject("Swap identity UI", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
+            canvas.GetComponent<Canvas>().renderMode = RenderMode.ScreenSpaceOverlay;
+            canvas.GetComponent<CanvasScaler>().uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            canvas.GetComponent<CanvasScaler>().referenceResolution = new Vector2(1280, 720);
+            try
+            {
+                var ids = new[] { "P1", "P2", "P3", "P4" };
+                client.Receive(new ServerMessage { type = "WELCOME", session = new Session { playerId = "P1" } });
+                var state = new PublicState { turn = 5, totalTurns = 6, stockSystem = true, windowInformation = true, phase = Protocol.Info,
+                    swapTurn = true, swapControllerIds = ids, swapAccountIds = new[] { "P2", "P3", "P4", "P1" }, swapBonusPercent = 50,
+                    initialPlayerOrder = ids, phaseEndsAtServerSeconds = 60,
+                    players = ids.Select(id => new Player { playerId = id, displayName = id, connected = true }).ToArray(),
+                    liveAssets = new[] {
+                        new LiveAssetRow { playerId = "P1", startingAssets = 1000000000, totalAssets = 950000000, turnReturnBps = -500 },
+                        new LiveAssetRow { playerId = "P2", startingAssets = 200000000, totalAssets = 160000000, turnReturnBps = -2000 },
+                        new LiveAssetRow { playerId = "P3", startingAssets = 100000000, totalAssets = 50000000, turnReturnBps = -5000 },
+                        new LiveAssetRow { playerId = "P4", startingAssets = 50000000, totalAssets = 55000000, turnReturnBps = 1000 } },
+                    shareMarket = UiRules.CompanyIds.Select(id => new CompanyShareState { companyId = id,
+                        owners = ids.Select(p => new ShareOwner { playerId = p, shares = id == "AI" && p == "P2" ? 10 : 0 }).ToArray(),
+                        fills = id == "AI" ? new[] { new StockFill { playerId = "P2", day = 0, quantity = 10 } } : Array.Empty<StockFill>() }).ToArray() };
+                var portfolio = new PortfolioState { usedSlots = 10, augmentChosen = true, augments = Array.Empty<string>(), candidates = Array.Empty<string>(),
+                    holdings = UiRules.CompanyIds.Select(id => new PortfolioHolding { companyId = id, shares = id == "AI" ? 10 : 0, activeShares = id == "AI" ? 10 : 0 }).ToArray() };
+                var view = new PlayerView { turn = 5, phase = state.phase, recipientPlayerId = "P1", assets = 200000000, coins = 15, portfolio = portfolio,
+                    companies = UiRules.CompanyIds.Select(id => new VisibleCompany { companyId = id }).ToArray() };
+                client.Receive(new ServerMessage { type = "PUBLIC_STATE", state = state }); client.Receive(new ServerMessage { type = "PLAYER_VIEW", playerView = view });
+                TabletView.Create((RectTransform)canvas.transform, controller);
+                yield return new WaitForSecondsRealtime(1.2f); Canvas.ForceUpdateCanvases();
+                foreach (string name in new[] { "SwapOwnAssets", "SwapTargetAssets" })
+                    Assert.AreEqual(Palette.Player("P1"), canvas.GetComponentsInChildren<Image>().Single(i => i.name == name).color, "both sides retain my identity color");
+                CapturePlanningScreen(canvas.GetComponent<Canvas>(), "swap-assets-change-intro");
+                canvas.GetComponentsInChildren<ClickRelay>().Single(r => r.name == "SwapIntro").OnPointerClick(new PointerEventData(null));
+                yield return null;
+                state.phase = Protocol.Investment; view.phase = state.phase;
+                client.Receive(new ServerMessage { type = "PUBLIC_STATE", state = state }); client.Receive(new ServerMessage { type = "PLAYER_VIEW", playerView = view });
+                yield return new WaitForSecondsRealtime(.5f);
+                var expected = new[] { "P2", "P1", "P4", "P3" };
+                for (int i = 0; i < 4; i++) {
+                    var slot = canvas.GetComponentsInChildren<RectTransform>().Single(r => r.name == "RankSlot" + (i + 1));
+                    Assert.AreEqual(Palette.Player(expected[i]), slot.GetComponentsInChildren<Image>().Single(img => img.name == "PlayerFace").color);
+                    StringAssert.Contains(expected[i], string.Join(" ", slot.GetComponentsInChildren<Text>().Select(t => t.text)));
+                }
+                StringAssert.Contains("누적 손실 50%", string.Join(" ", canvas.GetComponentsInChildren<Text>().Select(t => t.text)));
+                var inventory = canvas.GetComponentsInChildren<RectTransform>().Single(r => r.name == "ShareInventory_AI");
+                Assert.AreEqual(10, inventory.GetComponentsInChildren<Image>().Count(i => i.name.StartsWith("ShareUnit_") && i.color == Palette.Player("P1")), "controlled holdings retain my teal color");
+                Assert.AreEqual(10, state.shareMarket.Single(c => c.companyId == "AI").owners.Single(o => o.playerId == "P2").shares, "presentation never changes account ownership");
+                state.liveAssets[1].totalAssets = 80000000; state.liveAssets[1].turnReturnBps = -6000;
+                client.Receive(new ServerMessage { type = "PUBLIC_STATE", state = state });
+                yield return null;
+                var first = canvas.GetComponentsInChildren<RectTransform>().Single(r => r.name == "RankSlot1");
+                StringAssert.Contains("P1", string.Join(" ", first.GetComponentsInChildren<Text>().Select(t => t.text)));
+                StringAssert.Contains("60%", first.GetComponentsInChildren<Text>().Single(t => t.name == "RankAssets").text);
+                yield return new WaitForSecondsRealtime(3f); Canvas.ForceUpdateCanvases();
+                CapturePlanningScreen(canvas.GetComponent<Canvas>(), "swap-player-colors-and-loss-ranking");
+                ClickPlanning(canvas, "ExpandShare_AI"); yield return new WaitForSecondsRealtime(.4f);
+                var chart = canvas.GetComponentsInChildren<BarChartGraphic>().Single(c => c.name == "ZoomChart_AI");
+                var fills = (StockFill[])typeof(BarChartGraphic).GetField("fills", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(chart);
+                Assert.AreEqual("P2", fills.Single().playerId, "my fills come from the account I control");
+                ClickPlanning(canvas, "ShrinkChart");
+                state.swapTurn = false; state.turn = 6; view.turn = 6;
+                client.Receive(new ServerMessage { type = "PUBLIC_STATE", state = state }); client.Receive(new ServerMessage { type = "PLAYER_VIEW", playerView = view });
+                yield return null;
+                Assert.IsFalse(canvas.GetComponentsInChildren<Text>().Any(t => t.name == "RankAssets" && t.text.Contains("누적 손실")), "normal turn restores asset display");
+            }
+            finally { controller.Dispose(); UnityEngine.Object.DestroyImmediate(canvas); }
+        }
+
+        [UnityTest]
         public IEnumerator PreRoomTutorialGuidesRealRoundWithPointedControls()
         {
             var ui = Create("Guided tutorial entry");
@@ -51,11 +121,53 @@ namespace BlackWhale.UI.Tests
                 Assert.AreEqual(1, tutorial.Room.Snapshot().turn);
                 Assert.IsFalse(tutorial.Room.Snapshot().developerMode);
                 Assert.IsNotNull(tutorial.GetComponentInChildren<TabletView>(), "uses the actual game view");
-                while (tutorial.Step < 26)
+                while (tutorial.Step < tutorial.LessonCount - 1)
                 {
                     int step = tutorial.Step;
                     yield return new WaitForSecondsRealtime(.55f);
                     if (tutorial.Step != step) continue;
+                    if (step == 9)
+                    {
+                        tutorial.GetComponentsInChildren<Button>().Single(b => b.name == "ShrinkChart").onClick.Invoke();
+                        yield return new WaitForSecondsRealtime(.3f);
+                        Assert.IsTrue(tutorial.IsRecovering);
+                        Assert.AreEqual("Expand_AI", tutorial.Coach.Target.name);
+                        tutorial.Coach.Target.GetComponent<Button>().onClick.Invoke();
+                        yield return new WaitForSecondsRealtime(.3f);
+                        Assert.IsFalse(tutorial.IsRecovering); Assert.AreEqual(step, tutorial.Step);
+                    }
+                    if (step == 15)
+                    {
+                        // Regression: an enlarged chart can obscure a required trading control.
+                        var card = tutorial.GetComponentsInChildren<RectTransform>().Single(t => t.name == "ShareCard_AI");
+                        card.GetComponentsInChildren<Button>().Single(b => b.name == "ExpandShare_AI").onClick.Invoke();
+                        yield return new WaitForSecondsRealtime(.4f);
+                        Assert.IsTrue(tutorial.IsRecovering);
+                        Assert.AreEqual("ShrinkChart", tutorial.Coach.Target.name);
+                        Assert.AreEqual(step, tutorial.Step, "opening another screen does not skip the current lesson");
+                        var shrink = tutorial.Coach.Target.GetComponent<Button>();
+                        var pointer = new PointerEventData(EventSystem.current) { position = RectTransformUtility.WorldToScreenPoint(null, tutorial.Coach.Target.position) };
+                        var hits = new List<RaycastResult>(); EventSystem.current.RaycastAll(pointer, hits);
+                        Assert.IsTrue(hits.Count > 0 && (hits[0].gameObject.transform == shrink.transform || hits[0].gameObject.transform.IsChildOf(shrink.transform)), "shrink is clickable through tutorial shading");
+                        CapturePlanningScreen(canvas, "guided-tutorial-zoom-recovery");
+                        shrink.onClick.Invoke();
+                        yield return new WaitForSecondsRealtime(.4f);
+                        Assert.IsFalse(tutorial.IsRecovering);
+                        Assert.AreEqual(step, tutorial.Step, "shrinking does not count as pressing the quantity button");
+                        Assert.AreEqual("LiveOrder_AI_5", tutorial.Coach.Target.name);
+                    }
+                    if (step == 22)
+                    {
+                        tutorial.GetComponentsInChildren<ClickRelay>().Single(c => c.name == "OwnJob").OnPointerClick(new PointerEventData(null));
+                        yield return new WaitForSecondsRealtime(.3f);
+                        Assert.IsTrue(tutorial.IsRecovering);
+                        Assert.AreEqual("CloseGameScreen", tutorial.Coach.Target.name);
+                        tutorial.Coach.Target.GetComponent<Button>().onClick.Invoke();
+                        yield return new WaitForSecondsRealtime(.3f);
+                        Assert.IsFalse(tutorial.IsRecovering);
+                        Assert.AreEqual(step, tutorial.Step);
+                        Assert.AreEqual("AugmentList", tutorial.Coach.Target.name);
+                    }
                     var target = tutorial.Coach.Target;
                     Assert.IsNotNull(target, "real target is present at lesson " + step);
                     var next = tutorial.GetComponentsInChildren<Button>().Single(b => b.name == "TutorialNext");
@@ -117,6 +229,60 @@ namespace BlackWhale.UI.Tests
             finally { UnityEngine.Object.DestroyImmediate(ui.gameObject); }
         }
         [UnityTest]
+        public IEnumerator AugmentTextArtworkAndConfirmationHaveSeparateSpace()
+        {
+            var client = new PlanningClient(); var controller = new GameClientController(client);
+            var canvas = new GameObject("Augment layout regression", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
+            canvas.GetComponent<Canvas>().renderMode = RenderMode.ScreenSpaceOverlay;
+            canvas.GetComponent<CanvasScaler>().uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            canvas.GetComponent<CanvasScaler>().referenceResolution = new Vector2(1280, 720);
+            Func<RectTransform, Rect> bounds = rt => {
+                var points = new Vector3[4]; rt.GetWorldCorners(points);
+                return Rect.MinMaxRect(points[0].x, points[0].y, points[2].x, points[2].y);
+            };
+            try
+            {
+                client.Receive(new ServerMessage { type = "WELCOME", session = new Session { playerId = "P1" } });
+                var state = new PublicState { turn = 1, totalTurns = 6, stockSystem = true, windowInformation = true, phase = StockRules.AugmentPhase, phaseEndsAtServerSeconds = 20,
+                    players = new[] { "P1", "P2", "P3", "P4" }.Select(id => new Player { playerId = id, displayName = id, connected = true }).ToArray(),
+                    liveAssets = new[] { "P1", "P2", "P3", "P4" }.Select(id => new LiveAssetRow { playerId = id, totalAssets = StockRules.InitialAssets }).ToArray(),
+                    shareMarket = UiRules.CompanyIds.Select(id => new CompanyShareState { companyId = id, owners = Array.Empty<ShareOwner>() }).ToArray() };
+                var portfolio = new PortfolioState { augments = Array.Empty<string>(), candidates = new[] { "HIDDEN_LOSS_CONTROL", "BIO_RESEARCH", "CONCENTRATION" }, candidateRerolled = new bool[3],
+                    holdings = UiRules.CompanyIds.Select(id => new PortfolioHolding { companyId = id }).ToArray() };
+                var view = new PlayerView { turn = 1, phase = state.phase, recipientPlayerId = "P1", assets = StockRules.InitialAssets, coins = 15, portfolio = portfolio,
+                    companies = UiRules.CompanyIds.Select(id => new VisibleCompany { companyId = id }).ToArray() };
+                client.Receive(new ServerMessage { type = "PUBLIC_STATE", state = state }); client.Receive(new ServerMessage { type = "PLAYER_VIEW", playerView = view });
+                var tablet = TabletView.Create((RectTransform)canvas.transform, controller);
+                yield return new WaitForSecondsRealtime(.7f); Canvas.ForceUpdateCanvases();
+                var viewport = canvas.GetComponentsInChildren<RectTransform>().Single(t => t.name == "AugmentDescriptionViewport_HIDDEN_LOSS_CONTROL");
+                var artwork = canvas.GetComponentsInChildren<RectTransform>().Single(t => t.name == "AugmentArtwork_HIDDEN_LOSS_CONTROL");
+                Assert.IsFalse(bounds(viewport).Overlaps(bounds(artwork)), "description and artwork regions never overlap");
+                Assert.IsNotNull(viewport.GetComponent<RectMask2D>(), "long text is clipped to its own scroll viewport");
+                Assert.IsNotNull(viewport.GetComponent<ScrollRect>(), "the entire long description can be read by scrolling");
+                var text = canvas.GetComponentsInChildren<Text>().Single(t => t.name == "AugmentDescription_HIDDEN_LOSS_CONTROL");
+                Assert.GreaterOrEqual(text.rectTransform.rect.height + 1, text.preferredHeight, "scroll content contains the full description");
+                yield return new WaitForSecondsRealtime(3.5f);
+                CapturePlanningScreen(canvas.GetComponent<Canvas>(), "augment-description-separated-from-artwork");
+                state.phase = Protocol.Info; state.phaseEndsAtServerSeconds = 60; view.phase = state.phase; portfolio.augmentChosen = true; portfolio.augments = new[] { "SPACE_PIONEER" };
+                client.Receive(new ServerMessage { type = "PUBLIC_STATE", state = state }); client.Receive(new ServerMessage { type = "PLAYER_VIEW", playerView = view });
+                foreach (bool developer in new[] { false, true })
+                foreach (var size in new[] { new Vector2(1280, 720), new Vector2(1024, 600) }) {
+                    state.developerMode = developer;
+                    client.Receive(new ServerMessage { type = "PUBLIC_STATE", state = state });
+                    UiKit.Place(tablet.Root, new Vector2(.5f, .5f), new Vector2(.5f, .5f), Vector2.zero, size);
+                    yield return null; Canvas.ForceUpdateCanvases(); yield return null;
+                    var job = canvas.GetComponentsInChildren<RectTransform>().Single(t => t.name == "OwnJob");
+                    var done = canvas.GetComponentsInChildren<Button>().Single(b => b.name == (developer ? "DeveloperNext" : "PhaseComplete"));
+                    Assert.IsFalse(bounds(job).Overlaps(bounds((RectTransform)done.transform)), "augment panel does not cover confirmation at " + size + " developer=" + developer);
+                    Assert.IsNotNull(canvas.GetComponentsInChildren<RectTransform>().Single(t => t.name == "AugmentList").GetComponent<RectMask2D>());
+                }
+                state.developerMode = false; client.Receive(new ServerMessage { type = "PUBLIC_STATE", state = state });
+                UiKit.Stretch(tablet.Root); yield return new WaitForSecondsRealtime(3.5f); Canvas.ForceUpdateCanvases();
+                CapturePlanningScreen(canvas.GetComponent<Canvas>(), "confirmation-above-augment-panel");
+            }
+            finally { controller.Dispose(); UnityEngine.Object.DestroyImmediate(canvas); }
+        }
+        [UnityTest]
         public IEnumerator AugmentLab_DisplaysEditsAndLaunchesFullPracticeRound()
         {
             var ui = Create("Augment lab entry");
@@ -161,6 +327,12 @@ namespace BlackWhale.UI.Tests
                 var augmentRow = practice.GetComponentsInChildren<RectTransform>().Single(t => t.name == "Augment_SPACE_PIONEER");
                 Assert.IsNotNull(augmentRow.GetComponentsInChildren<Image>().FirstOrDefault(img => img.name == "GaugeFill"), "all augments display radial progress gauge");
                 practice.GetComponentsInChildren<Button>().Single(b => b.name == "ClosePracticeRound").onClick.Invoke();
+                yield return null;
+                var returned = ui.GetComponentInChildren<AugmentLabPanel>();
+                Assert.AreSame(lab, returned, "return to the same list and selected augment");
+                Assert.IsFalse(ui.GetComponentsInChildren<Button>().Any(b => b.name == "OpenAugmentLab"), "practice exit does not return to connection screen");
+                Assert.IsTrue(returned.GetComponentsInChildren<Button>().Any(b => b.name == "AugmentRow_SPACE_PIONEER"));
+                returned.GetComponentsInChildren<Button>().Single(b => b.name == "CloseAugmentLab").onClick.Invoke();
                 yield return null;
                 Assert.IsNotNull(ui.GetComponentsInChildren<Button>().Single(b => b.name == "OpenAugmentLab"));
             }

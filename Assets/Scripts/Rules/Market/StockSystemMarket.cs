@@ -150,7 +150,10 @@ namespace BlackWhale.Rules
         /// do not reduce this value.
         /// </summary>
         public LiveAssetRow[] GetLiveAssets()
-            => players.Select(player => new LiveAssetRow { playerId = player, totalAssets = EstimateStockAssets(player) }).ToArray();
+            => players.Select(player => {
+                long current = EstimateStockAssets(player), start = turnStartAssets.TryGetValue(player, out var value) ? value : 0;
+                return new LiveAssetRow { playerId = player, totalAssets = current, startingAssets = start, turnReturnBps = Settlement.ReturnBps(start, current) };
+            }).ToArray();
         private ShareOwner PublicOwner(string company, string player)
         {
             var p = stockPlayers[player];

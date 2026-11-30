@@ -48,6 +48,7 @@ namespace BlackWhale.UI.Dev
         private RectTransform connectionCard;
         private Button augmentLabButton;
         private AugmentLabPanel augmentLab;
+        private AugmentPracticeRound augmentPractice;
 
         // The story is shown before any room connection is created.
         private const float PrologueCutSeconds = 2.6f;
@@ -140,7 +141,7 @@ namespace BlackWhale.UI.Dev
             augmentLab = AugmentLabPanel.Create(canvasRoot,
                 onClose: () => { augmentLab = null; if (!destroyed) connectionPanel.gameObject.SetActive(true); },
                 onStartPractice: id => {
-                    augmentLab?.Close(); augmentLab = null;
+                    augmentLab?.gameObject.SetActive(false);
                     if (!destroyed) OpenAugmentPractice(id);
                 });
         }
@@ -148,8 +149,12 @@ namespace BlackWhale.UI.Dev
         private void OpenAugmentPractice(string augmentId)
         {
             connectionPanel.gameObject.SetActive(false);
-            AugmentPracticeRound.Start(canvasRoot, augmentId,
-                () => { if (!destroyed) connectionPanel.gameObject.SetActive(true); });
+            augmentPractice = AugmentPracticeRound.Start(canvasRoot, augmentId, () => {
+                augmentPractice = null;
+                if (destroyed) return;
+                if (augmentLab != null) { augmentLab.gameObject.SetActive(true); augmentLab.transform.SetAsLastSibling(); }
+                else OpenAugmentLab();
+            });
         }
 
         /// <summary>
@@ -539,7 +544,7 @@ namespace BlackWhale.UI.Dev
             session = null; lobby = null;
         }
 
-        private void OnDestroy() { destroyed = true; tutorial?.Close(); augmentLab?.Close(); Teardown(); }
+        private void OnDestroy() { destroyed = true; tutorial?.Close(); augmentPractice?.Close(); augmentLab?.Close(); Teardown(); }
 
         private static string HostAddresses()
         {

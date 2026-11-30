@@ -24,6 +24,7 @@ namespace BlackWhale.UI.Dev
             public Func<bool> Done;
             public Action Enter;
             public float Speed;
+            public bool RequiresZoom;
         }
         private LocalRoomHost host;
         private MarketService market;
@@ -38,9 +39,12 @@ namespace BlackWhale.UI.Dev
         private RectTransform parent;
         private int sequence, step, startingCoins;
         private string initialCandidate;
+        private string recoveryName = "";
         private Button observed;
-        private bool clicked, stopped;
+        private bool clicked, stopped, recovering;
         public int Step => step;
+        public int LessonCount => lessons.Count;
+        public bool IsRecovering => recovering;
         public GameClientController Controller => controller;
         public GameRoom Room => host?.Room;
         public TutorialPanel Coach => coach;
@@ -72,8 +76,36 @@ namespace BlackWhale.UI.Dev
         private RectTransform First(string prefix) => view.Root.GetComponentsInChildren<Button>().FirstOrDefault(b => b.name.StartsWith(prefix, StringComparison.Ordinal))?.transform as RectTransform;
         private RectTransform Chart(string card) => Find(card)?.GetComponentInChildren<BarChartGraphic>()?.rectTransform;
         private bool ZoomOpen => Find("ZoomCompanyPanel") != null;
-        private void Add(string title, string text, Func<RectTransform> target, Func<bool> done = null, Action enter = null, float speed = 0)
-            => lessons.Add(new Lesson { Title = title, Text = text, Target = target, Done = done, Enter = enter, Speed = speed });
+        private RectTransform RecoveryTarget()
+        {
+            var target = lessons[step].Target?.Invoke();
+            var zoom = Find("ZoomCompanyPanel");
+            if (target == null && zoom == null && lessons[step].RequiresZoom) return Within("Card_AI", "Expand_AI");
+            if (zoom != null && (target == null || !target.IsChildOf(zoom))) return Find("ShrinkChart");
+            var modal = Find("LiveGameScreen");
+            if (modal != null && Phase != Protocol.Result && Phase != Protocol.Ended
+                && (target == null || !target.IsChildOf(modal))) return Find("CloseGameScreen");
+            return null;
+        }
+        private RectTransform GuideTarget() => RecoveryTarget() ?? lessons[step].Target?.Invoke();
+        private void RefreshGuide()
+        {
+            var lesson = lessons[step]; var recovery = RecoveryTarget();
+            recovering = recovery != null;
+            recoveryName = recovery?.name ?? "";
+            bool zoom = recovery != null && recovery.name == "ShrinkChart";
+            bool reopen = recovery != null && recovery.name == "Expand_AI";
+            coach.Show(step, lessons.Count, recovering ? "현재 화면에서 돌아가기" : lesson.Title,
+                recovering ? reopen
+                    ? "현재 실습은 확대 차트 안에서 진행합니다. AI의 <b>‘확대하기’</b>를 눌러 다시 열면 진행 상태를 유지한 채 이어갈 수 있습니다."
+                    : zoom
+                    ? "확대 차트에서는 현재 단계에 필요한 버튼이 보이지 않습니다. <b>‘축소하기’</b>를 눌러 돌아오세요. 진행한 실습은 유지되고, 원래 안내를 이어갑니다."
+                    : "증강·상세 화면이 열려 있습니다. <b>‘게임 화면으로’</b>를 눌러 돌아오면 현재 연습을 이어갈 수 있습니다."
+                : lesson.Text, GuideTarget, recovering || lesson.Done != null, Advance,
+                step == lessons.Count - 1 ? "마치기" : "다음");
+        }
+        private void Add(string title, string text, Func<RectTransform> target, Func<bool> done = null, Action enter = null, float speed = 0, bool requiresZoom = false)
+            => lessons.Add(new Lesson { Title = title, Text = text, Target = target, Done = done, Enter = enter, Speed = speed, RequiresZoom = requiresZoom });
         private void BuildLessons()
         {
             Add("실제 한 라운드 시작", "지금부터 실제 게임 화면에서 <b>1라운드</b>를 진행합니다.\n<color=#D9C7A0>증강 → 정보 탐색 → 실시간 매매 → 시장 공개 → 결과</color> 순서입니다. 본 게임은 총 6라운드이며, 이 연습은 한 라운드만 진행합니다.", () => Find("TurnBox"));
@@ -85,10 +117,10 @@ namespace BlackWhale.UI.Dev
             Add("일봉 그래프의 원리", "가로축은 날짜, 세로축은 <b>0일차 대비 수익률</b>입니다. <color=#FF8888>빨간 봉은 전날보다 상승</color>, <color=#8888FF>파란 봉은 하락</color>입니다. <color=#666666>음영 칸은 아직 모르는 날짜</color>입니다.", () => Chart("Card_AI"));
             Add("정보와 코인", "공개된 날짜는 모두가 볼 수 있지만, <b>코인으로 산 추가 정보는 나만 봅니다.</b> 새 정보 하루는 <color=#D9C7A0>1코인</color>입니다. 투자 자산과 코인은 <b>별도</b>이며 정보 구매로 투자 원금이 줄어들지 않습니다.", () => Find("HeaderCoinBadge"));
             Add("차트 확대하기", "AI 카드의 <b>‘확대하기’</b>를 눌러보세요. 같은 실제 차트를 크게 보면서 일별 값과 정보 구매 버튼을 확인할 수 있습니다.", () => Within("Card_AI", "Expand_AI"), () => ZoomOpen);
-            Add("확대 차트와 HIDDEN", "봉이나 날짜에 마우스를 올리면 해당 날짜의 값을 확인할 수 있습니다. <color=#CC9966><b>26~30일은 HIDDEN으로 미리 구매할 수 없습니다.</b></color> BANK 차트는 전체 공개됩니다.", () => Find("ZoomChart_AI"));
+            Add("확대 차트와 HIDDEN", "봉이나 날짜에 마우스를 올리면 해당 날짜의 값을 확인할 수 있습니다. <color=#CC9966><b>26~30일은 HIDDEN으로 미리 구매할 수 없습니다.</b></color> BANK 차트는 전체 공개됩니다.", () => Find("ZoomChart_AI"), requiresZoom: true);
             Add("실제 정보 구매", "<b>‘랜덤 1일 · 1코인’</b>을 눌러보세요. 이 기업의 구매 가능한 미공개 날짜 중 <b>하루가 무작위로 공개</b>되고 코인이 1개 줄어듭니다. <color=#CC9966>차트에서 원하는 날짜를 선택해 사는 방식은 아닙니다.</color>", () => Within("ZoomCompanyPanel", "ConfirmInformationWindow"),
-                () => controller.Store.View.coins < startingCoins, () => startingCoins = controller.Store.View.coins);
-            Add("참고 구간 예약", "차트를 클릭하거나 드래그하면 날짜 구간을 표시할 수 있고 ‘예약하기’로 <b>참고 구간을 저장</b>합니다. <color=#CC9966>자동 매수·매도 주문은 아닙니다.</color> 실제 거래는 매매 단계의 버튼으로 실행합니다.", () => Within("ZoomCompanyPanel", "ReserveRange"));
+                () => controller.Store.View.coins < startingCoins, () => startingCoins = controller.Store.View.coins, requiresZoom: true);
+            Add("참고 구간 예약", "차트를 클릭하거나 드래그하면 날짜 구간을 표시할 수 있고 ‘예약하기’로 <b>참고 구간을 저장</b>합니다. <color=#CC9966>자동 매수·매도 주문은 아닙니다.</color> 실제 거래는 매매 단계의 버튼으로 실행합니다.", () => Within("ZoomCompanyPanel", "ReserveRange"), requiresZoom: true);
             Add("원래 화면으로", "<b>‘축소하기’</b>를 눌러 기업 목록으로 돌아가세요. 매매 화면에서 확대했다면 매매 화면으로 돌아가는 버튼입니다.", () => Find("ShrinkChart"), () => !ZoomOpen);
             Add("정보 탐색 완료", "이제 오른쪽 <b>‘완료’</b>를 눌러보세요. 다른 참가자들도 완료하면 실시간 매매가 시작됩니다. <color=#CC9966>매매가 시작된 뒤에는 정보를 추가 구매할 수 없습니다.</color>", () => Find("PhaseComplete"), () => Phase == Protocol.Investment);
             Add("모두 동시에 거래", "현재 일차와 총 보유량을 확인하세요. <b>1~30일 동안 모두 동시에 거래합니다.</b> 기본 하루 2초, 총 60초이며, <color=#D9C7A0>기업을 한 명씩 골라가는 별도 차례는 없습니다.</color>", () => Find("StockPurchaseSummary"));
@@ -109,21 +141,25 @@ namespace BlackWhale.UI.Dev
         private void SetLesson(int index)
         {
             step = index; clicked = false; observed = null; lessons[step].Enter?.Invoke();
-            var lesson = lessons[step];
-            coach.Show(step, lessons.Count, lesson.Title, lesson.Text, lesson.Target, lesson.Done != null, Advance, step == lessons.Count - 1 ? "마치기" : "다음");
+            RefreshGuide();
         }
         private void Advance() { if (step == lessons.Count - 1) Close(); else SetLesson(step + 1); }
         private void Update()
         {
             if (stopped || host == null) return;
-            clock.Seconds += Time.unscaledDeltaTime * lessons[step].Speed;
+            // An intended screen change (e.g. the lesson's Expand action) completes
+            // its lesson before it can be mistaken for an unrelated overlay.
+            if (!recovering && lessons[step].Done?.Invoke() == true) { Advance(); return; }
+            string currentRecovery = RecoveryTarget()?.name ?? "";
+            if (currentRecovery != recoveryName) { observed = null; RefreshGuide(); }
+            if (!recovering) clock.Seconds += Time.unscaledDeltaTime * lessons[step].Speed;
             host.Pump(); CompletePeers(); host.Pump();
-            var button = lessons[step].Target?.Invoke()?.GetComponent<Button>();
+            var button = recovering ? null : lessons[step].Target?.Invoke()?.GetComponent<Button>();
             if (button != null && button != observed) {
                 observed = button; int expected = step;
                 button.onClick.AddListener(() => { if (!stopped && step == expected) clicked = true; });
             }
-            if (lessons[step].Done?.Invoke() == true) Advance();
+            if (!recovering && lessons[step].Done?.Invoke() == true) Advance();
         }
         private void CompletePeers()
         {

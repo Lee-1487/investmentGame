@@ -61,6 +61,20 @@ namespace BlackWhale.Tests
             Check(SwapRules.Bonus(100_000_000, -2000) == 100_000_000L * 2000 * SwapRules.BonusPercent / 100 / 10000 && SwapRules.Bonus(100_000_000, 500) == 0 && SwapRules.Bonus(100_000_000, 0) == 0, "bonus is half the drop rate as return");
             var state = new PublicState { swapTurn = true, swapControllerIds = Players, swapAccountIds = Players.Select(p => SwapRules.AccountFor(Players, p)).ToArray() };
             Check(SwapRules.ActingAccount(state, "P3") == "P4" && SwapRules.ControllerOf(state, "P1") == "P4", "client-side lookup");
+            Check(SwapRules.DisplayPlayer(state, "P2") == "P1" && SwapRules.DisplayPlayer(new PublicState(), "P2") == "P2", "presentation keeps controller identity only during swap");
+            state.liveAssets = new[] { new LiveAssetRow { playerId = "P2", startingAssets = 200000000, totalAssets = 100000000, turnReturnBps = -5000 } };
+            var liveCopy = DtoCopy.Copy(state).liveAssets[0];
+            Check(liveCopy.startingAssets == 200000000 && liveCopy.turnReturnBps == -5000, "live snapshots retain the turn base and accumulated return");
+            state.stockSystem = true; state.turn = 5; state.initialPlayerOrder = Players;
+            var board = new Scoreboard { turn = 5, rows = Players.Select((id, i) => new ScoreRow {
+                playerId = id, rank = i + 1, totalAssets = 400000000 - i * 100000000,
+                swapAccountId = SwapRules.AccountFor(Players, id), swapAccountReturnBps = new[] { -2000, -5000, 1000, -500 }[i] }).ToArray() };
+            var model = BlackWhale.UI.Presentation.LiveScreenModels.Board(board, state, "P1");
+            Check(model.Ranked.Select(p => p.Id).SequenceEqual(new[] { "P2", "P1", "P4", "P3" }), "swap result display ranks the largest loss rate first");
+            Check(board.rows.Select(r => r.rank).SequenceEqual(new[] { 1, 2, 3, 4 }), "display ranking never changes the authoritative asset scoreboard");
+            state.swapTurn = false;
+            Check(BlackWhale.UI.Presentation.LiveScreenModels.Board(board, state, "P1").Ranked.Select(p => p.Id).SequenceEqual(Players), "normal display returns to asset ranking");
+            state.swapTurn = true;
             Check(SwapRules.ActingAccount(new PublicState(), "P3") == "P3", "normal turn plays own account");
             var copy = DtoCopy.Copy(state); copy.swapAccountIds[0] = "X";
             Check(state.swapAccountIds[0] == "P2" && DtoCopy.Copy(state).swapTurn, "public state copy keeps swap fields");
@@ -124,6 +138,7 @@ namespace BlackWhale.Tests
                 Check(detail[row.playerId].endingAssets == row.totalAssets, "bonus is part of total assets");
             }
             var p1 = board.rows.Single(r => r.playerId == "P1");
+            Check(room.Snapshot().liveAssets.All(a => a.totalAssets == market.GetOwnInvestmentState(a.playerId).TotalAssets && a.startingAssets == market.GetTurnStartAssets(a.playerId)), "settled live balances remain keyed by account owner");
             Check(p1.swapAccountProfit < 0 && p1.swapBonus > 0 && board.rows.Count(r => r.swapBonus > 0) == 1, "only P1, the biggest sabotage, gets the bonus");
 
             deadline(); // 다음 턴
