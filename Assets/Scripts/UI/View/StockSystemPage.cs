@@ -66,6 +66,8 @@ namespace BlackWhale.UI.View
         private int Holding(string id) => State.shareMarket?.FirstOrDefault(c => c.companyId == id)?.owners?.Where(v => v.playerId == Me)
             .Sum(v => v.shares + v.reserved)
             ?? Portfolio?.holdings?.FirstOrDefault(v => v.companyId == id)?.shares ?? 0;
+        /// <summary>증강 선택 중 '차트 보기' 버튼: 정보(차트) 창으로 넘어가 차트를 본다(롤토체스처럼 고르다가 잠깐 확인).</summary>
+        public Action ShowChart;
         private DrawTurnPanel drawPanel; // [실험] 그리기 턴
         private DrawVotePanel votePanel; // [실험] 그림 투표
         public bool TryRefresh()
@@ -484,6 +486,7 @@ namespace BlackWhale.UI.View
                 }
                 if (revealed != null) card.Chart.ClearTradeOverlays(); // 시장 공개·투자 결과: 진입·청산·수익률 표시 없이 주가만
                 else card.Chart.SetTradeIntervals(controller.Store.TradePlans.ChartIntervals(controller.Store.View, State.turn, id, controller.Store.OrderLocked), !controller.Store.OrderLocked);
+                card.Chart.ShowAverageEntry(State, Portfolio, id, revealed != null); // 내 평단가 노란 점선
                 if (card.BankUnits != null) RefreshBank(card);
                 if (card.Units == null) continue;
                 var colors = owners.Where(o => o.playerId != Me).OrderBy(o => o.playerId)
@@ -517,6 +520,10 @@ namespace BlackWhale.UI.View
         {
             Label(root, "증강 선택 · 1개 보유 · 4턴에 새 증강으로 교체", 0, 40, 20);
             Label(root, "카드마다 1회 다시 뽑기 · 최대 6개 후보 확인 · 최종 1개 선택", 42, 35, 13);
+            // 증강 카드 아래 가운데: 차트를 보면서 고를 수 있게 차트 창으로 잠깐 넘어가는 버튼(선택 시간은 계속 흐른다)
+            var chart = UiKit.Button(root, "차트 보기 ▶", 13, Palette.AccentSoft, Palette.Accent, () => ShowChart?.Invoke());
+            chart.name = "AugmentShowChart";
+            UiKit.Place((RectTransform)chart.transform, new Vector2(.5f, 0), new Vector2(.5f, 0), new Vector2(0, 1), new Vector2(150, 27));
             if (Portfolio.augmentChosen) { Label(root, "선택 완료 · 다른 플레이어를 기다리는 중입니다.", 100, 100, 18); return; }
             var choices = (Portfolio.candidates ?? new string[0]).Where(c => !string.IsNullOrEmpty(c)).ToArray();
             // 후보 수만큼 칸을 나눈다(3칸 고정이면 후보가 2개일 때 한 칸이 비어 보임)

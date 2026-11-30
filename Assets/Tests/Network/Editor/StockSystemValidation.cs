@@ -70,6 +70,7 @@ namespace BlackWhale.Tests
             var names = new List<string>();
             Action<string, Action> run = (name, test) => { test(); names.Add("STOCK-SYSTEM/" + name); };
             run("intraday-position-changes-and-settlement", Draft);
+            run("live-buys-fill-at-the-buy-day-close-and-report-average-entry", CloseFill);
             run("hidden-loss-control-day-boundaries-live-and-reserved-settlement", HiddenLossControl);
             run("percentage-point-settlement-at-zero-chart-price", PercentagePointSettlement);
             run("information-then-thirty-live-closes-and-market-reveal", Timeline);
@@ -135,8 +136,48 @@ namespace BlackWhale.Tests
                 .Single(c => c.companyId == "AI").investments.Single(i => i.playerId == "P1");
             Check(investment.intervals.Single().entryDay == 1 && investment.intervals.Single().exitDay == 3, "history reflects only days invested");
             var prices = h.Market.GetWindow(1, "AI", 1, 3).Select(v => (10000m + v) / 10000m).ToArray();
-            decimal gain = 10 * (prices[0] - 1) + 4 * (prices[1] - prices[0]) + 6 * (prices[2] - prices[1]);
-            Check(investment.returnBps == (int)Math.Round(10000m * gain / 10), "realized profits include partial exit and re-entry at the observed close");
+            // A live buy fills at the close of the candle it trades in, so the buy day itself has no gain or loss.
+            decimal gain = 4 * (prices[1] - prices[0]);
+            Check(investment.returnBps == (int)Math.Round(10000m * gain / 10), "realized profits include partial exit and re-entry at the buy-day close");
+        }
+        private static void CloseFill()
+        {
+            // AI: day1 -500 (bearish), day2 +300 (bullish), day3 -200 (bearish), day4 +100.
+            int[] deltas = { 0, -500, 300, -200, 100 };
+            Func<int, MarketData> source = turn => new MarketData { turn = turn,
+                companies = InvestmentRules.CompanyIds.Select(company => {
+                    var values = new int[31];
+                    for (int day = 1; day <= 30; day++) values[day] = values[day - 1] + (company == "AI" && day < deltas.Length ? deltas[day] : 0);
+                    return new CompanyMarketData { companyId = company, dailyChangesBps = values, publicBundleIndices = Array.Empty<int>() };
+                }).ToArray() };
+            var m = new MarketService(source, new InvestmentRules { initialAssets = StockRules.InitialAssets, entryAtOpen = true, minHoldingDays = 1, maxHoldingDays = 30, maxIntervalsPerCompany = 0 });
+            typeof(MarketService).GetProperty("StockEnabled").SetValue(m, true);
+            m.BeginTurn(new RequestContext("FILL", 1, Protocol.Info), Players);
+            m.BeginLiveTrading();
+            Func<string, int, bool> buy = (player, shares) => m.SetPosition(new RequestContext("FILL", 1, Protocol.Investment, player),
+                new ShareOrder { companyId = "AI", targetShares = shares }).Success;
+            Func<string, PortfolioHolding> ai = player => m.GetPortfolio(player).holdings.Single(x => x.companyId == "AI");
+            Func<string, long> value = player => m.GetLiveAssets().Single(r => r.playerId == player).totalAssets;
+            long start = StockRules.InitialAssets;
+            Check(buy("P1", 5), "P1 buys five during day 1");
+            Check(ai("P1").entryDay == 0, "no average until the buy-day candle closes");
+            m.SimulateDay();
+            Check(ai("P1").averageEntryBps == -500 && ai("P1").entryDay == 1, "bearish candle: the buy fills at its bottom (the close)");
+            Check(value("P1") == start, "buying into a falling candle does not start at a loss");
+            Check(buy("P2", 10), "P2 buys during day 2");
+            m.SimulateDay();
+            Check(ai("P2").averageEntryBps == -200 && ai("P2").entryDay == 2, "bullish candle: the buy fills at its top (the close)");
+            Check(value("P2") == start, "buying into a rising candle does not start with a gain");
+            Check(buy("P1", 10), "P1 adds five during day 3");
+            m.SimulateDay(); m.SimulateDay();
+            Check(ai("P1").averageEntryBps == (5 * -500 + 5 * -400) / 10 && ai("P1").entryDay == 1, "average entry is weighted by held shares");
+            // P1: first five +300 -200 +100, second five +100. P2: ten -200 +100.
+            Check(value("P1") == start + (long)Math.Round(start * (5 * .02m + 5 * .01m) / 30, MidpointRounding.AwayFromZero), "P1 value follows close fills");
+            Check(value("P2") == start + (long)Math.Round(start * (10 * -.01m) / 30, MidpointRounding.AwayFromZero), "P2 value follows close fills");
+            Check(m.SetPosition(new RequestContext("FILL", 1, Protocol.Investment, "P1"), new ShareOrder { companyId = "AI", targetShares = 0 }).Success
+                && ai("P1").entryDay == 0, "selling everything clears the average");
+            var copy = DtoCopy.Copy(m.GetPortfolio("P2")).holdings.Single(x => x.companyId == "AI");
+            Check(copy.averageEntryBps == -200 && copy.entryDay == 2, "average entry survives the client copy");
         }
         private static void PercentagePointSettlement()
         {
@@ -486,7 +527,8 @@ namespace BlackWhale.Tests
 
         private static void DownturnExplorer()
         {
-            int[] deltas = { 0, -1000, -1000, 100, -1000, 0, -1000, -1000, -1000, 100, -1000, 100, -1000, 100, -1000, -1000 };
+            // Day 1 is flat: a live buy before day 1 fills at the day-1 close, so a day-1 move would never be held.
+            int[] deltas = { 0, 0, -1000, -1000, 100, -1000, 0, -1000, -1000, -1000, 100, -1000, 100, -1000, 100, -1000, -1000 };
             Func<int, MarketData> source = turn => new MarketData { turn = turn,
                 companies = InvestmentRules.CompanyIds.Select(company => {
                     var values = new int[31];
@@ -506,7 +548,7 @@ namespace BlackWhale.Tests
                     } else Check(m.TradeShares(new RequestContext("DOWN", 1, Protocol.Selection, player), new[] { order }).Success, "downturn reserved setup");
                 }
                 for (int day = 1; day <= 30; day++) {
-                    if (live && (day == 2 || day == 7)) {
+                    if (live && (day == 3 || day == 9)) {
                         Check(m.SetPosition(new RequestContext("DOWN", 1, Protocol.Investment, "P1"), new ShareOrder { companyId = "AI", targetShares = 0 }).Success, "sell inside the same region");
                         Check(m.SetPosition(new RequestContext("DOWN", 1, Protocol.Investment, "P1"), new ShareOrder { companyId = "AI", targetShares = 10 }).Success, "reenter inside the same region");
                     }
@@ -519,7 +561,9 @@ namespace BlackWhale.Tests
                 }
                 Check(m.GetPortfolio("P1").downturnEntries == 3, "downturn entries stop at 3 once reached");
                 int raw = deltas.Sum();
-                int converted = raw + 2 * 1000 * 3; // Only third region (days 6..8) converts to profit in real time.
+                // Only the third region (days 7..9) converts to profit in real time. Live P1 re-buys before days 3 and 9,
+                // so those two candles are not held (0 instead of -1000 and instead of the converted +1000): same total.
+                int converted = raw + 2 * 1000 * 3;
                 m.LockPortfolios();
                 long estimate = m.GetLiveAssets().Single(v => v.playerId == "P1").totalAssets;
                 m.SettleTurn(new RequestContext("DOWN", 1, Protocol.Reveal));
@@ -668,6 +712,13 @@ namespace BlackWhale.Tests
                 foreach (string player in Players.Take(2))
                 {
                     int expected = sample[player == "P1" ? 2 : 3];
+                    if (live)
+                    {
+                        // A live buy fills at the close of its first candle, so that first day's move is never held.
+                        var w = market.GetWindow(1, "AI", sample[0] - 1, 2);
+                        int firstMove = w[1] - w[0];
+                        expected -= player == "P1" && sample[0] >= 26 ? (firstMove < 0 ? firstMove / 5 : firstMove / 2) : firstMove;
+                    }
                     var profit = detail.Single(p => p.playerId == player).companyProfits.Single(p => p.companyId == "AI");
                     Check(profit.returnBps == expected, "only held hidden days change: losses to 20%, gains to 50%, prelude unchanged");
                     Check(profit.profit == (long)Math.Round((decimal)market.GetTurnStartAssets(player) * 10 / 30 * expected / 10000, MidpointRounding.AwayFromZero), "hidden return settles against the ten held slots");

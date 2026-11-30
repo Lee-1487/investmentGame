@@ -39,6 +39,7 @@ namespace BlackWhale.UI.View
         private RectTransform _pager;
         private RectTransform _pageViewport, _rightColumn, _timerBox, _ownAugmentPanel;
         private float _pageT, _pageTarget;
+        private Button _augmentBack;
         private InvestmentPage _investmentPage;
         private InfoPurchasePage _infoPage;
         private Text _pageHint;
@@ -131,7 +132,8 @@ namespace BlackWhale.UI.View
         private int? _lastDay;
         private int _lastCoins = -1;
         private int _lastActiveShares = -1;
-        private int _lastMoneyDay = -1;     // 실시간 매매: 마지막으로 돈 효과를 계산한 일차
+        private int _lastMoneyDay = -1;
+        private long _lastMoneyTotal;     // 실시간 매매: 마지막으로 돈 효과를 계산한 일차
         private RectTransform _edgeFxLayer; // 화면 가장자리까지 덮는 효과층(손실 시 빨간 가장자리)
         private bool _lastLocked;
         private int _lastBoardTurn = -1;
@@ -234,25 +236,17 @@ namespace BlackWhale.UI.View
         }
 
         /// <summary>
-        /// 실시간 매매 중 하루가 지날 때마다, 그날 내가 들고 있던 기업들의 하루 등락(시가→종가)으로
-        /// 돈이 늘었는지 줄었는지 보고 효과를 낸다(값 계산은 화면용 추정이며 실제 정산은 서버).
+        /// 실시간 매매 중 하루가 지날 때마다, 서버가 계산한 내 계좌 평가액이 늘었는지 줄었는지 보고 효과를 낸다.
+        /// (매수가가 '산 날 봉의 종가'라서 산 날의 봉은 손익이 없으므로, 봉 색이 아니라 실제 평가액을 비교한다.)
         /// </summary>
         private void DetectMoneyChange(PublicState s, PlayerView v)
         {
             if (s == null || !s.stockSystem || s.phase != Protocol.Investment || v.portfolio?.holdings == null) { _lastMoneyDay = -1; return; }
             int day = v.portfolio.processedDay;
-            if (_lastMoneyDay < 0 || day <= _lastMoneyDay) { _lastMoneyDay = day; return; }
-            long delta = 0;
-            foreach (var h in v.portfolio.holdings)
-            {
-                if (h == null || h.activeShares <= 0 || h.companyId == "BANK") continue;
-                var visible = v.companies?.FirstOrDefault(c => c.companyId == h.companyId);
-                if (visible == null) continue;
-                var bars = DailyBarModel.Build(visible);
-                for (int d = _lastMoneyDay + 1; d <= day && d < bars.Length; d++)
-                    if (bars[d].Bps.HasValue && bars[d].OpenBps.HasValue)
-                        delta += (long)h.activeShares * (bars[d].Bps.Value - bars[d].OpenBps.Value);
-            }
+            long total = s.liveAssets?.FirstOrDefault(a => a.playerId == SwapRules.ActingAccount(s, _c.LocalPlayerId))?.totalAssets ?? 0;
+            if (_lastMoneyDay < 0 || day <= _lastMoneyDay) { if (_lastMoneyDay < 0 || day < _lastMoneyDay) _lastMoneyTotal = total; _lastMoneyDay = day; return; }
+            long delta = total - _lastMoneyTotal;
+            _lastMoneyTotal = total;
             _lastMoneyDay = day;
             if (delta > 0) MoneyFx.Gain(FxLayer);
             else if (delta < 0)
@@ -355,6 +349,12 @@ namespace BlackWhale.UI.View
             _infoPage = new InfoPurchasePage(info, _c, ScreenRect);
             // 진입·청산(매매) 화면에서 확대했으면, 축소할 때 다시 매매 화면으로 돌아간다.
             _investmentPage.OpenStockPlan = id => { _zoomFromTrade = true; ShowPage(1); _infoPage.OpenCompany(id); };
+            // 증강 선택 중 차트 보기: 차트 창으로 넘어가고, 차트 창 아래 버튼으로 증강 선택에 돌아온다.
+            _investmentPage.ShowChart = () => ShowPage(1);
+            _augmentBack = UiKit.Button(info, "◀ 증강 선택으로 돌아가기", 13, Palette.Accent, Color.white, () => ShowPage(0));
+            _augmentBack.name = "AugmentBackFromChart";
+            UiKit.Place((RectTransform)_augmentBack.transform, new Vector2(.5f, 0), new Vector2(.5f, 0), new Vector2(0, 6), new Vector2(230, 34));
+            _augmentBack.gameObject.SetActive(false);
             _infoPage.Shrunk = () => {
                 bool trading = _zoomFromTrade || Store.Public?.phase == Protocol.Investment;
                 _zoomFromTrade = false; if (trading) ShowPage(0);
@@ -871,6 +871,12 @@ namespace BlackWhale.UI.View
             if (_swapGroup != null) // 교환 턴 안내 띠: 전광판 알림·공용 정보 차례 안내가 없을 때만 보인다
                 _swapGroup.alpha = string.IsNullOrEmpty(_swapText.text) || _turnNotice.gameObject.activeSelf ? 0f : 1f - _bannerGroup.alpha;
 
+            bool augmentPeek = Store.Public?.stockSystem == true && Store.Public.phase == StockRules.AugmentPhase;
+            if (_augmentBack != null && _augmentBack.gameObject.activeSelf != augmentPeek)
+            {
+                _augmentBack.gameObject.SetActive(augmentPeek);
+                if (augmentPeek) _augmentBack.transform.SetAsLastSibling(); // 차트 위에 보이게
+            }
             _pageT = Mathf.MoveTowards(_pageT, _pageTarget, Time.unscaledDeltaTime * 4f);
             float e = Mathf.SmoothStep(0, 1, _pageT);
             _pager.anchorMin = new Vector2(-e, 0);
