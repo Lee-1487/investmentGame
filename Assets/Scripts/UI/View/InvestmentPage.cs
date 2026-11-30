@@ -52,7 +52,7 @@ namespace BlackWhale.UI.View
                 .Append(ls.daySeconds).Append(',').Append(ls.informationStartDay).Append(',').Append(ls.informationEndDay).Append(',').Append(ls.scatteredPublicDays);
             if (s.players != null)
                 foreach (var p in s.players)
-                    if (p != null) sb.Append('|').Append(p.playerId).Append(',').Append(p.isBot);
+                    if (p != null) sb.Append('|').Append(p.playerId).Append(',').Append(p.isBot).Append(',').Append(p.displayName ?? "");
             return sb.ToString();
         }
 
@@ -64,7 +64,7 @@ namespace BlackWhale.UI.View
             for (int i = 0; i < 4; i++)
             {
                 var p = i < players.Length ? players[i] : null;
-                if (_lobbyRowLabels[i] != null) _lobbyRowLabels[i].text = LobbyRowText(p);
+                if (_lobbyRowLabels[i] != null) _lobbyRowLabels[i].text = LobbyRowText(s, p);
                 if (_lobbyRowFrames[i] != null) _lobbyRowFrames[i].color = p == null ? Palette.ChartFrame : Palette.CardBorder;
                 if (_lobbyRowFills[i] != null) _lobbyRowFills[i].color = p == null ? Palette.Disabled : Palette.Card;
                 if (p != null && p.isBot && _lobbyDropdowns.TryGetValue(p.playerId, out var dd))
@@ -94,10 +94,10 @@ namespace BlackWhale.UI.View
             if (d.interactable != editable) d.interactable = editable;
         }
 
-        private string LobbyRowText(Player p) => p == null
+        private string LobbyRowText(PublicState s, Player p) => p == null
             ? "<color=#B39C74>빈 자리 · 접속 대기</color>"
-            : "<color=#" + ColorUtility.ToHtmlStringRGB(Palette.Player(p.playerId)) + ">■</color>  <b>" + p.playerId + "</b>  "
-              + (p.displayName ?? "").Replace("<", "‹").Replace(">", "›") + (p.isBot ? "  <size=11>BOT</size>" : "") + (p.playerId == _c.LocalPlayerId ? " (나)" : "") + (p.playerId == "P1" ? "  <size=11>방장</size>" : "")
+            : "<color=#" + ColorUtility.ToHtmlStringRGB(Palette.Player(p.playerId)) + ">■</color>  <b>" + LiveScreenModels.Name(s, p.playerId) + "</b>  "
+              + (p.playerId == _c.LocalPlayerId ? " (나)" : "") + (p.playerId == "P1" ? "  <size=11>방장</size>" : "")
               + "      " + (!p.connected ? Palette.BadText("연결 끊김") : p.ready ? "<color=#5CD17A><b>준비 완료</b></color>" : "<color=#B39C74>준비 전</color>");
 
         // 날짜 입력 중에는 화면 전체를 다시 그리지 않고 아래 요소만 바로 갱신한다
@@ -225,7 +225,7 @@ namespace BlackWhale.UI.View
                     row.rectTransform.offsetMin = new Vector2(20, -106 - i * 54); row.rectTransform.offsetMax = new Vector2(-8, -60 - i * 54);
                 }
                 // 글자 크기 자동 맞춤(best fit)은 쓰지 않음: 폰트 글자판을 계속 다시 만들어 글자가 깜박였음
-                var label = UiKit.Label(row.transform, LobbyRowText(p), 14, Palette.Text, TextAnchor.MiddleLeft);
+                var label = UiKit.Label(row.transform, LobbyRowText(s, p), 14, Palette.Text, TextAnchor.MiddleLeft);
                 label.horizontalOverflow = HorizontalWrapMode.Overflow;
                 _lobbyRowLabels[i] = label;
                 UiKit.Stretch(label.rectTransform, 16, 0, 16, 0);
@@ -1049,7 +1049,7 @@ namespace BlackWhale.UI.View
                 string color = ColorUtility.ToHtmlStringRGB(Palette.ForBps(r.turnReturnBps));
                 sb.Append(me ? "<b>" : "")
                   .Append(r.rank).Append("등        ")
-                  .Append(r.playerId).Append(me ? " (나)" : "      ").Append("        ")
+                  .Append(LiveScreenModels.Name(_c.Store.Public, r.playerId)).Append(me ? " (나)" : "      ").Append("        ")
                   .Append(DisplayFormat.Money(r.totalAssets)).Append("        ")
                   .Append("<color=#").Append(color).Append(">").Append(DisplayFormat.Percent(r.turnReturnBps)).Append("</color>        ")
                   .Append(DisplayFormat.SignedMoney(r.cumulativeProfit))

@@ -153,7 +153,7 @@ namespace BlackWhale.UI.View
                     if (state.stockSystem)
                     {
                         Message("<b>기업별 주식 보유 현황</b>\n\n" + string.Join("\n\n", (state.shareMarket ?? new CompanyShareState[0]).Select(c =>
-                            "<b>" + c.companyId + "</b>" + (c.companyId == "BANK" ? " · 자동 예금\n" : " · 잔여 ■ ×" + (c.totalShares - c.owners.Sum(v => v.shares + v.reserved)) + "\n") + string.Join("   ", c.owners.Select(v => v.playerId + " " + v.shares + "주")))));
+                            "<b>" + c.companyId + "</b>" + (c.companyId == "BANK" ? " · 자동 예금\n" : " · 잔여 ■ ×" + (c.totalShares - c.owners.Sum(v => v.shares + v.reserved)) + "\n") + string.Join("   ", c.owners.Select(v => LiveScreenModels.Name(state, v.playerId) + " " + v.shares + "주")))));
                         break;
                     }
                     if (state.phase == Protocol.Auction)

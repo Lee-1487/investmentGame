@@ -27,6 +27,11 @@ namespace BlackWhale.Rules
             public readonly Slot[] Slots = Enumerable.Range(0, StockRules.Slots).Select(i => new Slot()).ToArray();
             public readonly Dictionary<string, int[]> DailyQuantity = InvestmentRules.CompanyIds.ToDictionary(id => id, id => new int[31]);
             public readonly Dictionary<string, decimal> Gain = InvestmentRules.CompanyIds.ToDictionary(id => id, id => 0m);
+            // New augment progress is tracked per continuous holding session. A full sell starts a new session.
+            public readonly Dictionary<string, HashSet<int>> AugmentBuyDays = InvestmentRules.CompanyIds.ToDictionary(id => id, id => new HashSet<int>());
+            public readonly Dictionary<string, int> AugmentHeldDays = InvestmentRules.CompanyIds.ToDictionary(id => id, id => 0);
+            public readonly HashSet<string> AugmentSoldCompanies = new HashSet<string>();
+            public readonly Dictionary<string, long> RealizedAugmentBonus = InvestmentRules.CompanyIds.ToDictionary(id => id, id => 0L);
             public Interval[] BankPlan = Array.Empty<Interval>();
             public decimal DepositDays;
             public int Discount, OpportunityTurn, PendingDiscount;
@@ -45,7 +50,11 @@ namespace BlackWhale.Rules
             foreach (var company in InvestmentRules.CompanyIds) {
                 copy.Shares[company] = original.Shares[company]; copy.Streak[company] = original.Streak[company];
                 copy.Gain[company] = original.Gain[company]; copy.DailyQuantity[company] = (int[])original.DailyQuantity[company].Clone();
+                copy.AugmentBuyDays[company] = new HashSet<int>(original.AugmentBuyDays[company]);
+                copy.AugmentHeldDays[company] = original.AugmentHeldDays[company];
+                copy.RealizedAugmentBonus[company] = original.RealizedAugmentBonus[company];
             }
+            copy.AugmentSoldCompanies.UnionWith(original.AugmentSoldCompanies);
             for (int i = 0; i < original.Slots.Length; i++) {
                 copy.Slots[i].Claim = original.Slots[i].Claim; copy.Slots[i].Active = original.Slots[i].Active;
                 copy.Slots[i].Plan = Copy(original.Slots[i].Plan);
@@ -68,7 +77,8 @@ namespace BlackWhale.Rules
                 DeveloperCheckpoint.Map(settledBoards, CopyBoard),
                 DeveloperCheckpoint.Map(settledPlayers, values => values.Select(p => new PlayerSettlement { playerId = p.playerId,
                     startingAssets = p.startingAssets, profit = p.profit, endingAssets = p.endingAssets, turnReturnBps = p.turnReturnBps,
-                    companyProfits = p.companyProfits.Select(c => new CompanyProfit { companyId = c.companyId, allocatedAssets = c.allocatedAssets, profit = c.profit, returnBps = c.returnBps }).ToList() }).ToArray()),
+                    baseProfit = p.baseProfit, augmentBonus = p.augmentBonus,
+                    companyProfits = p.companyProfits.Select(c => new CompanyProfit { companyId = c.companyId, allocatedAssets = c.allocatedAssets, profit = c.profit, baseProfit = c.baseProfit, augmentBonus = c.augmentBonus, returnBps = c.returnBps }).ToList() }).ToArray()),
                 DeveloperCheckpoint.Map(stockReturns, values => values.ToDictionary(p => p.Key, p => p.Value.ToDictionary(c => c.Key, c => c.Value))),
                 DeveloperCheckpoint.Map(stockHistory, values => values.ToDictionary(p => p.Key, p => p.Value.ToDictionary(c => c.Key, c => c.Value)))
             };
@@ -77,7 +87,7 @@ namespace BlackWhale.Rules
         public bool StockEnabled { get; private set; }
         public static MarketService CreateStockSystem(int seed, StockPatternLibrary library = null)
         {
-            var rules = new InvestmentRules { initialAssets = 10000, entryAtOpen = true, minHoldingDays = 1, maxHoldingDays = 30, maxIntervalsPerCompany = 0 };
+            var rules = new InvestmentRules { initialAssets = StockRules.InitialAssets, entryAtOpen = true, minHoldingDays = 1, maxHoldingDays = 30, maxIntervalsPerCompany = 0 };
             var frozenLibrary = (library ?? StockPatternLibrary.CreateDefault()).Copy();
             return new MarketService(t => GenerateStockMarket(seed, t, frozenLibrary), rules) { StockEnabled = true, stockSeed = seed, UsesWindowInformation = true };
         }
@@ -104,7 +114,10 @@ namespace BlackWhale.Rules
                 foreach (string company in InvestmentRules.CompanyIds) {
                     p.Shares[company] = 0;
                     Array.Clear(p.DailyQuantity[company], 0, 31); p.Gain[company] = 0;
+                    p.AugmentBuyDays[company].Clear(); p.AugmentHeldDays[company] = 0;
+                    p.RealizedAugmentBonus[company] = 0;
                 }
+                p.AugmentSoldCompanies.Clear();
                 p.BankPlan = Array.Empty<Interval>();
                 p.DepositDays = 0;
                 p.DraftSharesRemaining = StockRules.SharesPerPick;
@@ -115,6 +128,15 @@ namespace BlackWhale.Rules
             => InvestmentRules.CompanyIds.Select(id => new CompanyShareState { companyId = id,
                 totalShares = id == "BANK" ? StockRules.BankSupply : StockRules.Supply,
                 fills = fills[id].ToArray(), owners = players.Select(player => PublicOwner(id, player)).ToArray() }).ToArray();
+
+        /// <summary>
+        /// Calculates the current mark-to-market value without settling the turn.
+        /// Every slot represents one equal fraction of the turn-start assets, matching
+        /// the settlement formula. Information purchases are coins and intentionally
+        /// do not reduce this value.
+        /// </summary>
+        public LiveAssetRow[] GetLiveAssets()
+            => players.Select(player => new LiveAssetRow { playerId = player, totalAssets = EstimateStockAssets(player) }).ToArray();
         private ShareOwner PublicOwner(string company, string player)
         {
             var p = stockPlayers[player];
@@ -131,6 +153,42 @@ namespace BlackWhale.Rules
         private int BankSlots(StockPlayer p) => p.Slots.Count(slot => !Invested(slot, ProcessedDay));
         private static int ActiveShares(StockPlayer p, string company) =>
             p.Slots.Count(s => s.Active && (s.Claim ?? "BANK") == company);
+
+        private IEnumerable<string> AugmentCompanies(string player)
+        {
+            var p = stockPlayers[player];
+            return InvestmentRules.CompanyIds.Where(company => company != "BANK" && p.Shares[company] > 0)
+                .OrderByDescending(company => p.Shares[company]).ThenBy(company => company).Take(2);
+        }
+
+        private bool SteadyBuyReady(string player, string company)
+        {
+            var p = stockPlayers[player];
+            return p.Augments.Contains("STEADY_BUY") && AugmentCompanies(player).Contains(company)
+                && p.AugmentHeldDays[company] >= 12
+                && p.AugmentBuyDays[company].Count >= 2;
+        }
+
+        private bool HoldToEndReady(string player, string company)
+        {
+            var p = stockPlayers[player];
+            return p.Augments.Contains("HOLD_TO_END") && AugmentCompanies(player).Contains(company)
+                && p.AugmentHeldDays[company] >= 25
+                && ProcessedDay >= 30
+                && !p.AugmentSoldCompanies.Contains(company);
+        }
+
+        private PortfolioHolding BuildHolding(string player, StockPlayer p, string company)
+        {
+            int heldDays = p.AugmentHeldDays[company];
+            int buyDays = p.AugmentBuyDays[company].Count;
+            bool steadyReady = SteadyBuyReady(player, company);
+            bool holdReady = HoldToEndReady(player, company);
+            long bonus = EstimateAugmentBonus(player, company);
+            return new PortfolioHolding { companyId = company, shares = p.Shares[company], activeShares = ActiveShares(p, company),
+                consecutiveTurns = p.Streak[company], buyDays = buyDays, heldDays = heldDays,
+                steadyBuyReady = steadyReady, holdToEndReady = holdReady, estimatedAugmentBonus = bonus };
+        }
 
         public void BeginLiveTrading() { liveTrading = true; }
         public RuleResult SetPosition(RequestContext context, ShareOrder order)
@@ -160,8 +218,11 @@ namespace BlackWhale.Rules
                 slot.Active = delta > 0;
                 slot.Claim = slot.Active ? company : null;
             }
+            if (target == 0) RealizeAugmentBonus(p, context.PlayerId, company);
             p.Shares[company] = target;
-            if (target == 0) p.Streak[company] = 0;
+            if (delta < 0) p.AugmentSoldCompanies.Add(company);
+            if (delta > 0) p.AugmentBuyDays[company].Add(ProcessedDay);
+            if (target == 0) { p.Streak[company] = 0; ResetAugmentHoldingSession(p, company); }
             fills[company].Add(new StockFill { playerId = context.PlayerId, day = ProcessedDay, quantity = delta });
             return new RuleResult();
         }
@@ -171,7 +232,8 @@ namespace BlackWhale.Rules
             return new PortfolioState { processedDay = ProcessedDay, usedSlots = p.Shares.Values.Sum(), informationDiscount = p.Discount, augmentChosen = p.Chosen,
                 draftSharesRemaining = p.DraftSharesRemaining,
                 priorityUsed = p.PriorityUsed, concentrationCompany = p.Focus, augments = p.Augments.ToArray(), candidates = (string[])p.Candidates.Clone(),
-                holdings = p.Shares.Select(v => new PortfolioHolding { companyId = v.Key, shares = v.Value, activeShares = ActiveShares(p, v.Key), consecutiveTurns = p.Streak[v.Key] }).ToArray(),
+                realizedAugmentBonus = p.RealizedAugmentBonus.Values.Sum(),
+                holdings = p.Shares.Select(v => BuildHolding(playerId, p, v.Key)).ToArray(),
                 insights = Array.Empty<StockInsight>() };
         }
         public RuleResult TradeShares(RequestContext c, ShareOrder[] requested)
@@ -214,16 +276,34 @@ namespace BlackWhale.Rules
             }
             foreach (var v in requested)
             {
+                int previousShares = p.Shares[v.companyId];
                 int existing = p.Slots.Count(x => x.Claim == v.companyId);
                 foreach (var slot in p.Slots.Where(x => x.Claim == null).Take(v.targetShares - existing))
                     slot.Claim = v.companyId;
                 var plan = plans.FirstOrDefault(i => i.companyId == v.companyId)?.intervals ?? Array.Empty<Interval>();
                 foreach (var slot in p.Slots.Where(x => x.Claim == v.companyId)) slot.Plan = plan;
+                if (v.targetShares == 0) RealizeAugmentBonus(p, c.PlayerId, v.companyId);
                 p.Shares[v.companyId] = v.targetShares;
-                if (v.targetShares == 0) p.Streak[v.companyId] = 0;
+                if (v.targetShares > previousShares)
+                {
+                    p.AugmentBuyDays[v.companyId].Add(ProcessedDay);
+                    fills[v.companyId].Add(new StockFill { playerId = c.PlayerId, day = ProcessedDay, quantity = v.targetShares - previousShares });
+                }
+                if (v.targetShares < previousShares) p.AugmentSoldCompanies.Add(v.companyId);
+                if (v.targetShares == 0) { p.Streak[v.companyId] = 0; ResetAugmentHoldingSession(p, v.companyId); }
             }
             p.DraftSharesRemaining -= purchased;
             return new RuleResult();
+        }
+        private static void ResetAugmentHoldingSession(StockPlayer p, string company)
+        {
+            p.AugmentBuyDays[company].Clear();
+            p.AugmentHeldDays[company] = 0;
+            p.AugmentSoldCompanies.Remove(company);
+        }
+        private void RealizeAugmentBonus(StockPlayer p, string player, string company)
+        {
+            p.RealizedAugmentBonus[company] += EstimateAugmentBonus(player, company);
         }
         public void BeginDraftPick(string playerId) => stockPlayers[playerId].DraftSharesRemaining = StockRules.SharesPerPick;
         public void BeginAugmentSelection()
@@ -232,7 +312,8 @@ namespace BlackWhale.Rules
             {
                 var p = stockPlayers[id];
                 var random = new Random(unchecked(stockSeed ^ turn * 7919 ^ Array.IndexOf(players, id) * 397));
-                p.Candidates = StockRules.Augments.Where(a => !p.Augments.Contains(a)).OrderBy(a => random.Next()).Take(3).ToArray();
+                var available = StockRules.Augments.Where(a => !p.Augments.Contains(a)).ToList();
+                p.Candidates = available.OrderBy(a => random.Next()).Take(3).ToArray();
                 p.Chosen = false;
             }
         }
@@ -263,9 +344,15 @@ namespace BlackWhale.Rules
             int day = ++ProcessedDay;
             foreach (var p in stockPlayers.Values)
             {
+                var heldCompanies = new HashSet<string>();
                 foreach (var slot in p.Slots)
                 {
-                    string company = liveTrading ? slot.Active ? slot.Claim ?? "BANK" : "BANK" : Invested(slot, day) ? slot.Claim : "BANK";
+                    // 실시간 투자 중 빈 슬롯은 현금 대기 상태다. 실제로 BANK를
+                    // 선택한 슬롯만 BANK 수익을 받으며, 아무 주식도 없다고 해서
+                    // 자동으로 예금 수익이 붙지 않도록 한다.
+                    string company = liveTrading ? (slot.Active ? slot.Claim ?? "BANK" : null) : Invested(slot, day) ? slot.Claim : "BANK";
+                    if (string.IsNullOrEmpty(company)) continue;
+                    if (company != "BANK") heldCompanies.Add(company);
                     // Outside the BANK reservation, idle slots remain cash without market returns.
                     if (!liveTrading && company == "BANK" && p.BankPlan.Length > 0 && !p.BankPlan.Any(i => i.entryDay <= day && day <= i.exitDay)) continue;
                     // Each slot represents a fixed share of the turn's starting capital.
@@ -280,12 +367,19 @@ namespace BlackWhale.Rules
                     p.DailyQuantity[company][day]++;
                     if (!liveTrading && slot.Claim != null && slot.Plan.Length > 0 && slot.Plan.Max(i => i.exitDay) == day)
                     {
+                        if (p.Shares[slot.Claim] == 1) RealizeAugmentBonus(p, players.First(id => stockPlayers[id] == p), slot.Claim);
                         p.Shares[slot.Claim]--;
-                        if (p.Shares[slot.Claim] == 0) p.Streak[slot.Claim] = 0;
+                        if (p.Shares[slot.Claim] == 0)
+                        {
+                            p.Streak[slot.Claim] = 0;
+                            ResetAugmentHoldingSession(p, slot.Claim);
+                        }
                         slot.Claim = null;
                         slot.Plan = Array.Empty<Interval>();
                     }
                 }
+                foreach (var company in heldCompanies)
+                    p.AugmentHeldDays[company]++;
             }
         }
         private static Interval[] HeldIntervals(int[] quantities)
@@ -333,26 +427,67 @@ namespace BlackWhale.Rules
         private int StockHistoryRate(string player, string company, int requestedTurn) => stockReturns[requestedTurn][player][company];
         private int StockSharesForHistory(string player, string company, int requestedTurn)
             => stockHistory.TryGetValue(requestedTurn, out var snapshot) ? snapshot[player][company] : stockPlayers[player].Shares[company];
-        private int StockCompanyRate(string player, string company, int raw)
+        private int StockCompanyRate(string player, string company, int raw, bool includeNewAugments = true)
         {
             var p = stockPlayers[player]; int rate = Math.Max(-10000, raw);
             if (p.Augments.Contains("DIVERSIFY") && p.DailyQuantity.Values.Count(q => q[30] >= 3) >= 3 && rate < 0) rate = rate * 80 / 100;
             if (p.Augments.Contains("LONG_TERM") && p.DailyQuantity[company].Skip(1).Count(q => q > 0) >= 10 && rate > 0) rate *= 3;
+            if (includeNewAugments && rate > 0 && SteadyBuyReady(player, company))
+                rate = rate * 3;
+            if (includeNewAugments && rate > 0 && HoldToEndReady(player, company))
+                rate = rate * 5;
             return rate;
+        }
+        private long EstimateAugmentBonus(string player, string company)
+        {
+            if (!turnStartAssets.TryGetValue(player, out var investable)) return 0;
+            int heldDays = stockPlayers[player].DailyQuantity[company].Max();
+            if (heldDays <= 0) return 0;
+            long allocated = investable * heldDays / StockRules.Slots;
+            decimal gain = stockPlayers[player].Gain[company];
+            long rawProfit = (long)Math.Round(investable * gain / StockRules.Slots, MidpointRounding.AwayFromZero);
+            int rawRate = (int)Math.Round(10000m * gain / heldDays);
+            int baseRate = StockCompanyRate(player, company, rawRate, false);
+            int fullRate = StockCompanyRate(player, company, rawRate, true);
+            return Settlement.Profit(allocated, fullRate - baseRate);
+        }
+        private long EstimateStockAssets(string player)
+        {
+            long investable = turnStartAssets.TryGetValue(player, out var start) ? start : 0;
+            long profit = 0;
+            var p = stockPlayers[player];
+            profit += p.RealizedAugmentBonus.Values.Sum();
+            foreach (var v in p.DailyQuantity.Where(v => v.Value.Max() > 0))
+            {
+                int heldDays = v.Value.Max();
+                long allocated = investable * heldDays / StockRules.Slots;
+                long rawProfit = (long)Math.Round(investable * p.Gain[v.Key] / StockRules.Slots, MidpointRounding.AwayFromZero);
+                int rawRate = (int)Math.Round(10000m * p.Gain[v.Key] / heldDays);
+                int baseRate = StockCompanyRate(player, v.Key, rawRate, false);
+                profit += rawProfit + Settlement.Profit(allocated, baseRate - rawRate) + EstimateAugmentBonus(player, v.Key);
+            }
+            return Math.Max(0, investable + profit);
         }
         private PlayerSettlement SettleStockPlayer(string player)
         {
-            long investable = turnStartAssets[player] - costs[player], profit = 0;
+            // Stock-mode information is paid with coins, not investment assets.
+            long investable = turnStartAssets[player], profit = 0;
             var p = stockPlayers[player];
             var result = new PlayerSettlement { playerId = player, startingAssets = turnStartAssets[player] };
+            result.augmentBonus = p.RealizedAugmentBonus.Values.Sum();
+            profit += result.augmentBonus;
             foreach (var v in p.DailyQuantity.Where(v => v.Value.Max() > 0))
             {
                 long allocated = investable * v.Value.Max() / StockRules.Slots;
                 long rawProfit = (long)Math.Round(investable * p.Gain[v.Key] / StockRules.Slots, MidpointRounding.AwayFromZero);
                 int rawRate = (int)Math.Round(10000m * p.Gain[v.Key] / v.Value.Max());
                 int rate = StockCompanyRate(player, v.Key, rawRate);
+                int baseRate = StockCompanyRate(player, v.Key, rawRate, false);
+                long baseAmount = rawProfit + Settlement.Profit(allocated, baseRate - rawRate);
                 long amount = rawProfit + Settlement.Profit(allocated, rate - rawRate);
-                result.companyProfits.Add(new CompanyProfit { companyId = v.Key, allocatedAssets = allocated, profit = amount, returnBps = rate });
+                long bonus = amount - baseAmount;
+                result.baseProfit += baseAmount; result.augmentBonus += bonus;
+                result.companyProfits.Add(new CompanyProfit { companyId = v.Key, allocatedAssets = allocated, profit = amount, baseProfit = baseAmount, augmentBonus = bonus, returnBps = rate });
                 profit += amount;
             }
             result.endingAssets = Math.Max(0, investable + profit); result.profit = result.endingAssets - result.startingAssets;

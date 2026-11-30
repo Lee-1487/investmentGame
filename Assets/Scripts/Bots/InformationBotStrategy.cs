@@ -92,10 +92,10 @@ namespace BlackWhale.Bots
         public string SelectAugment(PlayerView view)
         {
             string[] preference = Policy.Personality == BotPersonality.Adventurous
-                ? new[] { "BIO_RESEARCH", "SPACE_PIONEER", "CONCENTRATION", "LONG_TERM", "ANALYST", "HIDDEN_LOSS_CONTROL", "DIVERSIFY", "CASH_INTEREST" }
+                ? new[] { "BIO_RESEARCH", "SPACE_PIONEER", "CONCENTRATION", "LONG_TERM", "STEADY_BUY", "HOLD_TO_END", "ANALYST", "HIDDEN_LOSS_CONTROL", "DIVERSIFY", "CASH_INTEREST" }
                 : Policy.Personality == BotPersonality.Stable
-                ? new[] { "CASH_INTEREST", "HIDDEN_LOSS_CONTROL", "DIVERSIFY", "LONG_TERM", "ANALYST", "CONCENTRATION", "BIO_RESEARCH", "SPACE_PIONEER" }
-                : new[] { "ANALYST", "DIVERSIFY", "LONG_TERM", "CONCENTRATION", "HIDDEN_LOSS_CONTROL", "BIO_RESEARCH", "SPACE_PIONEER", "CASH_INTEREST" };
+                ? new[] { "CASH_INTEREST", "HIDDEN_LOSS_CONTROL", "DIVERSIFY", "LONG_TERM", "STEADY_BUY", "HOLD_TO_END", "ANALYST", "CONCENTRATION", "BIO_RESEARCH", "SPACE_PIONEER" }
+                : new[] { "ANALYST", "DIVERSIFY", "LONG_TERM", "STEADY_BUY", "HOLD_TO_END", "CONCENTRATION", "HIDDEN_LOSS_CONTROL", "BIO_RESEARCH", "SPACE_PIONEER", "CASH_INTEREST" };
             return preference.FirstOrDefault(id => view.portfolio.candidates.Contains(id)) ?? view.portfolio.candidates.FirstOrDefault();
         }
         private sealed class StockDecision { public bool Buy; public float ReadyAt; }
