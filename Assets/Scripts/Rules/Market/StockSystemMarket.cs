@@ -411,7 +411,7 @@ namespace BlackWhale.Rules
                         int start = day;
                         while (start > 1 && market.ChangeBps(company, start - 1) < market.ChangeBps(company, start - 2)) start--;
                         string region = company + ":" + start;
-                        if (p.EnteredDownturns.Add(region) && ++p.DownturnEntries % 3 == 0)
+                        if (p.DownturnEntries < 3 && p.EnteredDownturns.Add(region) && ++p.DownturnEntries == 3)
                             p.ConvertedDownturns.Add(region);
                         if (p.ConvertedDownturns.Contains(region)) change = -change;
                     }

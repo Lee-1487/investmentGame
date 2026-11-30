@@ -1080,11 +1080,10 @@ namespace BlackWhale.UI.View
 
             if (id == "DOWNTURN_EXPLORER")
             {
-                int entries = portfolio?.downturnEntries ?? 0;
-                int cycle = entries > 0 && entries % 3 == 0 ? 3 : entries % 3;
-                bool triggered = entries > 0 && entries % 3 == 0;
-                BuildSingleGaugeRow(row, "ConditionProgress", cycle / 3f, triggered,
-                    "<b>하락 진입 " + cycle + "/3</b>\n<size=8>" + (triggered ? "수익 전환 발동 ✓" : "누적 " + entries + "회") + "</size>", 0);
+                int entries = Math.Min(3, portfolio?.downturnEntries ?? 0);
+                bool completed = entries >= 3;
+                BuildSingleGaugeRow(row, "ConditionProgress", entries / 3f, completed,
+                    "<b>하락 진입 " + entries + "/3</b>\n<size=8>" + (completed ? "3회 수익 전환 완료 ✓" : "3회 도달 시 수익 전환") + "</size>", 0);
                 return;
             }
 
