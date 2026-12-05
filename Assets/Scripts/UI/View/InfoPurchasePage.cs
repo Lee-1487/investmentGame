@@ -320,7 +320,13 @@ namespace BlackWhale.UI.View
                 id => LiveScreenModels.Name(store.Public, SwapRules.DisplayPlayer(store.Public, id)),
                 id => Palette.Player(SwapRules.DisplayPlayer(store.Public, id)));
             else _zoomChart.SetTradeIntervals(intervals, !store.OrderLocked);
-            _zoomChart.ShowAverageEntry(store.Public, store.View?.portfolio, _zoomCompany, revealed != null); // 내 평단가 노란 점선
+            int? zoomClose = null;
+            if (stockSystem && store.Public?.phase == Protocol.Investment && revealed == null && store.View?.portfolio != null)
+            {
+                int dayIndex = Math.Max(0, Math.Min(30, store.View.portfolio.processedDay));
+                zoomClose = InformationWindowRules.KnownDays(company)[dayIndex];
+            }
+            _zoomChart.ShowAverageEntry(store.Public, store.View?.portfolio, _zoomCompany, revealed != null, zoomClose); // 진입가 점선 + 현재가 실선
             // 확대된 실시간 투자 차트에서만 본인의 체결 B/S를 표시합니다.
             // 투자 결과 확대 차트에서도 B/S는 본인 체결만 표시하고,
             // 다른 플레이어는 SetRevealedInvestments가 그리는 색상 구간으로만 표시합니다.
@@ -343,7 +349,15 @@ namespace BlackWhale.UI.View
             if (CanPlan && !_selectInformation && (_entryDay.HasValue || plan.Intervals.Length < UiRules.MaxIntervalsPerCompany))
                 allowed = _entryDay.HasValue ? new Vector2Int(_entryDay.Value + 5, Math.Min(30, _entryDay.Value + 10)) : new Vector2Int(0, 25);
             _zoomChart.SetAllowed(allowed);
-            _zoomTitle.text = CompanyCatalog.Get(_zoomCompany).DisplayName + " · " + _zoomCompany + "  <size=13>"
+            var zoomHolding = liveTrading && _zoomCompany != "BANK"
+                ? store.View?.portfolio?.holdings?.FirstOrDefault(h => h != null && h.companyId == _zoomCompany) : null;
+            string zoomLiveInfo = liveTrading && zoomClose.HasValue
+                ? "  <size=16>" + (10000 + zoomClose.Value).ToString("N0") + "</size>"
+                  + (zoomHolding != null && zoomHolding.activeShares > 0
+                      ? "  <size=16>" + BarChartGraphic.FormatUnrealizedReturn(zoomClose.Value - zoomHolding.averageEntryBps) + "</size>"
+                      : "")
+                : "";
+            _zoomTitle.text = CompanyCatalog.Get(_zoomCompany).DisplayName + " · " + _zoomCompany + zoomLiveInfo + "  <size=13>"
                 + (revealed != null ? "전체 플레이어 투자 구간" : stockSystem ? store.Public?.phase == Protocol.Investment ? "실시간 진입·청산" : "주식 분석 · 정보 구매" : store.OrderLocked ? "확정 주문 진입·청산" : windows ? store.Public?.publicSelectionActive == true ? "공용 정보 선택" : "정보 구매 · 구간 예약" : "이번 턴 개인 투자 계획") + "</size>";
             _zoomPurchaseStatus.text = store.Public?.publicSelectionActive == true
                 ? "공용 공개 " + (store.Public.publicSelectionIndex + 1) + "/4 · " + store.Public.publicSelectionPlayerId + " 차례"
@@ -532,8 +546,8 @@ namespace BlackWhale.UI.View
                 _header.text = _header.text.Replace(state.publicSelectionPlayerId, LiveScreenModels.Name(state, state.publicSelectionPlayerId));
             if (state?.stockSystem == true && !showingResults && !state.publicSelectionActive)
                 _publicHistory.text = (phase == Protocol.Investment ? state.developerMode && !state.developerTimerRunning
-                    ? "방장 확인 버튼으로 하루씩 진행합니다. 현재 " + StockRules.CurrentDay(state, v?.portfolio) + "일차\n"
-                    : (state.lobbySettings?.daySeconds ?? StockRules.DaySeconds) + "초마다 하루가 공개됩니다. 현재 " + StockRules.CurrentDay(state, v?.portfolio) + "일차\n"
+                    ? "방장 확인 버튼으로 하루씩 진행합니다. 현재 " + (StockRules.CurrentDay(state, v?.portfolio) ?? 0) + "일차\n"
+                    : (state.lobbySettings?.daySeconds ?? StockRules.DaySeconds) + "초마다 하루가 공개됩니다. 현재 " + (StockRules.CurrentDay(state, v?.portfolio) ?? 0) + "일차\n"
                     : "")  // 정보 구매 창 아래 안내 문구는 표시하지 않음
                     + string.Join(" / ", (v?.portfolio?.insights ?? Array.Empty<StockInsight>()).Select(i => i.companyId + " 이벤트 성공 가능성 " + DisplayFormat.Percent(i.probabilityBps, false)));
             foreach (var card in _cards) card.Refresh();
@@ -781,7 +795,13 @@ namespace BlackWhale.UI.View
             _chart.ShowTradeLabels = false; // 예약·진입청산 구간은 띠만(시가·종가 글자 없음)
             if (revealed != null) _chart.ClearTradeOverlays(); // 시장 공개·투자 결과: 진입·청산·수익률 표시 없이 주가만
             else _chart.SetTradeIntervals(_c.Store.TradePlans.ChartIntervals(_c.Store.View, _c.Store.CurrentTurn, _companyId, _c.Store.OrderLocked), !_c.Store.OrderLocked);
-            _chart.ShowAverageEntry(_c.Store.Public, _c.Store.View?.portfolio, _companyId, revealed != null); // 내 평단가 노란 점선
+            int? cardClose = null;
+            if (_c.Store.Public?.stockSystem == true && _c.Store.Public.phase == Protocol.Investment && revealed == null && _c.Store.View?.portfolio != null)
+            {
+                int dayIndex = Math.Max(0, Math.Min(30, _c.Store.View.portfolio.processedDay));
+                cardClose = InformationWindowRules.KnownDays(company)[dayIndex];
+            }
+            _chart.ShowAverageEntry(_c.Store.Public, _c.Store.View?.portfolio, _companyId, revealed != null, cardClose); // 진입가 점선 + 현재가 실선
         }
 
         private void OnHover(int? day)

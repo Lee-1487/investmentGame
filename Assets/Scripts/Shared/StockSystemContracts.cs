@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -8,10 +8,11 @@ namespace BlackWhale.Shared
     {
         public const long InitialAssets = 100000000;
         public const int Turns = 6, Supply = 20, Slots = 30, PersonalLimit = 10;
-        public const int BankSupply = 120, DraftSeconds = 7, DraftRounds = 2, SharesPerPick = 15, DaySeconds = 2, InvestmentSeconds = 30 * DaySeconds;
-        // ProcessedDay is the number of completed closes; highlight the day currently in progress.
+        public const int BankSupply = 120, DraftSeconds = 7, DraftRounds = 2, SharesPerPick = 15, DaySeconds = 2, FinalDayPauseSeconds = 2, InvestmentSeconds = 30 * DaySeconds + FinalDayPauseSeconds;
+        // ProcessedDay is the latest revealed close; highlight that day so the yellow band and its bar appear together.
         public static int? CurrentDay(PublicState state, PortfolioState portfolio) => state?.stockSystem == true
-            && state.phase == Protocol.Investment && portfolio != null ? Math.Min(30, Math.Max(1, portfolio.processedDay + 1)) : (int?)null;
+            && state.phase == Protocol.Investment && portfolio != null && portfolio.processedDay > 0
+            ? Math.Min(30, portfolio.processedDay) : (int?)null;
         public const string AugmentPhase = "AUGMENT_SELECTION";
         public const string Position = "SET_STOCK_POSITION";
         public const string Trade = "DRAFT_SHARES", Pass = "PASS_DRAFT", Choose = "CHOOSE_AUGMENT", Priority = "USE_DRAFT_PRIORITY";

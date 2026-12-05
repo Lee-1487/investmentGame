@@ -105,7 +105,7 @@ namespace BlackWhale.UI.View
             }
             var view = store.View;
             if (store.EndReason != endReason)
-            { endReason = store.EndReason; if (!string.IsNullOrEmpty(endReason)) page = Page.Board; }
+            { endReason = store.EndReason; if (!string.IsNullOrEmpty(endReason) && endReason != ErrorCodes.Kicked) page = Page.Board; }
             string nextSignature = nextPhase + "|" + page + "|" + view?.turn + "|" + view?.ability?.selectedId + "|" + view?.ability?.freeInformationCredits
                 + "|" + view?.auction?.confirmed + "|" + string.Join(",", (state.players ?? Array.Empty<Player>()).Where(p => p.isBot).Select(p => p.playerId + ":" + p.botDifficulty + ":" + p.botPersonality)) + "|" + string.Join(",", view?.inventory ?? new string[0])
                 + "|" + store.HasPending(CommandTypes.SelectAbility) + "|" + store.HasPending(CommandTypes.SubmitBid)

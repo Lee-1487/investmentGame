@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using BlackWhale.Flow;
@@ -40,8 +40,7 @@ namespace BlackWhale.UI.Dev
         private int sequence, step, startingCoins;
         private string initialCandidate;
         private string recoveryName = "";
-        private Button observed;
-        private bool clicked, stopped, recovering;
+        private bool stopped, recovering;
         public int Step => step;
         public int LessonCount => lessons.Count;
         public bool IsRecovering => recovering;
@@ -124,11 +123,10 @@ namespace BlackWhale.UI.Dev
             Add("원래 화면으로", "<b>‘축소하기’</b>를 눌러 기업 목록으로 돌아가세요. 매매 화면에서 확대했다면 매매 화면으로 돌아가는 버튼입니다.", () => Find("ShrinkChart"), () => !ZoomOpen);
             Add("정보 탐색 완료", "이제 오른쪽 <b>‘완료’</b>를 눌러보세요. 다른 참가자들도 완료하면 실시간 매매가 시작됩니다. <color=#CC9966>매매가 시작된 뒤에는 정보를 추가 구매할 수 없습니다.</color>", () => Find("PhaseComplete"), () => Phase == Protocol.Investment);
             Add("모두 동시에 거래", "현재 일차와 총 보유량을 확인하세요. <b>1~30일 동안 모두 동시에 거래합니다.</b> 기본 하루 2초, 총 60초이며, <color=#D9C7A0>기업을 한 명씩 골라가는 별도 차례는 없습니다.</color>", () => Find("StockPurchaseSummary"));
-            Add("보유량과 잔여 물량", "기업 카드에는 내 보유량과 시장 잔여 주식이 표시됩니다. 기본 기업당 <color=#D9C7A0>개인 한도 10주</color>, 시장 전체 <color=#D9C7A0>20주</color>, 주식·예금 합계 <color=#D9C7A0>30칸</color>입니다. 증강에 따라 개인 한도가 달라집니다.", () => Find("ShareCard_AI"));
-            Add("주문 수량 바꾸기", "AI의 <b>‘+’</b>를 한 번 눌러 주문 수량을 늘려보세요. <color=#CC9966>+와 −는 수량만 바꾸며 아직 거래하지 않습니다.</color> 카드 아래 <b>‘주문 N주’</b>가 한 번에 거래할 수량입니다.", () => Find("LiveOrder_AI_5"), () => clicked);
-            Add("실제 매수", "AI의 <b>‘매수’</b>를 눌러보세요. 표시된 수량을 실제 연습 계좌에 매수합니다. <color=#D9C7A0>‘모두 매수’는 지금 살 수 있는 최대 수량</color>을 삽니다.", () => Find("LiveOrder_AI_1"), () => Shares("AI") > 0);
+            Add("보유량과 잔여 물량", "기업 카드의 20칸 막대에서 내 보유량과 시장 잔여 주식을 확인할 수 있습니다. 기본 기업당 <color=#D9C7A0>개인 한도 10주</color>, 시장 전체 <color=#D9C7A0>20주</color>, 주식·예금 합계 <color=#D9C7A0>30칸</color>입니다. 증강에 따라 개인 한도가 달라집니다.", () => Find("ShareCard_AI"));
+            Add("실제 매수", "AI의 <b>‘매수’</b>를 눌러보세요. 1주를 실제 연습 계좌에 매수합니다. <color=#D9C7A0>‘모두 매수’는 지금 살 수 있는 최대 수량</color>을 삽니다.", () => Find("LiveOrder_AI_1"), () => Shares("AI") > 0);
             Add("보유한 날의 변동", "이제 실제 시간이 흐릅니다. <b>2초마다 하루가 마감</b>되며 차트와 총자산이 바뀝니다. 보유한 날의 변동 %p가 반영되므로 수익이 나거나 손실이 날 수 있습니다. <color=#D9C7A0>실선은 매수</color>, 점선은 매도 표시입니다.", () => Chart("ShareCard_AI"), () => Portfolio.processedDay >= 2, speed: 1);
-            Add("실제 매도", "AI의 <b>‘모두 매도’</b>를 눌러보세요. 해당 기업만 전량 매도하고 다른 기업은 유지됩니다. ‘매도’는 주문 수량만 팝니다. <color=#D9C7A0>매도하면 보유 칸과 시장 잔여 물량이 다시 늘어납니다.</color>", () => Find("LiveOrder_AI_3"), () => Shares("AI") == 0);
+            Add("실제 매도", "AI의 <b>‘모두 매도’</b>를 눌러보세요. 해당 기업만 전량 매도하고 다른 기업은 유지됩니다. ‘매도’는 1주씩 팝니다. <color=#D9C7A0>매도하면 보유 칸과 시장 잔여 물량이 다시 늘어납니다.</color>", () => Find("LiveOrder_AI_3"), () => Shares("AI") == 0);
             Add("현금과 BANK 예금", "BANK의 <b>‘모두 매수’</b>를 눌러 빈 칸을 예금해 보세요. 아무것도 사지 않은 칸은 <b>현금 대기 상태</b>입니다. <color=#CC9966>BANK 수익은 BANK를 직접 매수한 칸에서만 발생합니다.</color>", () => Find("LiveOrder_BANK_0"), () => Shares("BANK") > 0);
             Add("30일차까지 진행", "30일차가 마감되면 <b>자동으로 시장을 공개</b>합니다. <color=#CC9966>‘실시간 매매 중’은 상태 표시이며 조기 마감 버튼이 아닙니다.</color> 남은 날짜는 연습에서 6배속으로 진행합니다.", () => Find("Timer"), () => Phase == Protocol.Reveal, speed: 6);
             Add("전체 시장 공개", "이제 <color=#D9C7A0>HIDDEN을 포함한 전체 차트가 공개</color>되었습니다. 참가자 색상별 매수·매도 구간을 비교하세요. 공개 단계에서는 새 거래를 할 수 없고, <color=#CC9966>차트 구간 수익률은 증강 적용 전 값</color>입니다.", () => Chart("Card_AI"));
@@ -140,7 +138,7 @@ namespace BlackWhale.UI.Dev
         }
         private void SetLesson(int index)
         {
-            step = index; clicked = false; observed = null; lessons[step].Enter?.Invoke();
+            step = index; lessons[step].Enter?.Invoke();
             RefreshGuide();
         }
         private void Advance() { if (step == lessons.Count - 1) Close(); else SetLesson(step + 1); }
@@ -151,14 +149,9 @@ namespace BlackWhale.UI.Dev
             // its lesson before it can be mistaken for an unrelated overlay.
             if (!recovering && lessons[step].Done?.Invoke() == true) { Advance(); return; }
             string currentRecovery = RecoveryTarget()?.name ?? "";
-            if (currentRecovery != recoveryName) { observed = null; RefreshGuide(); }
+            if (currentRecovery != recoveryName) RefreshGuide();
             if (!recovering) clock.Seconds += Time.unscaledDeltaTime * lessons[step].Speed;
             host.Pump(); CompletePeers(); host.Pump();
-            var button = recovering ? null : lessons[step].Target?.Invoke()?.GetComponent<Button>();
-            if (button != null && button != observed) {
-                observed = button; int expected = step;
-                button.onClick.AddListener(() => { if (!stopped && step == expected) clicked = true; });
-            }
             if (!recovering && lessons[step].Done?.Invoke() == true) Advance();
         }
         private void CompletePeers()
