@@ -246,6 +246,48 @@ namespace BlackWhale.UI.View
             }
         }
 
+        private static Sprite _crown;
+        /// <summary>1등 플레이어 머리 위에 띄우는 도트 황금 왕관 아이콘(14x10).</summary>
+        public static Sprite PixelCrown
+        {
+            get
+            {
+                if (_crown != null) return _crown;
+                string[] art =
+                {
+                    ".....####.....",
+                    ".###.#hg#.###.",
+                    ".#g#.#gr#.#g#.",
+                    ".#g###gg###g#.",
+                    ".#gggggggggg#.",
+                    ".#grgggrgggr#.",
+                    ".#gssssssssg#.",
+                    ".#gggggggggg#.",
+                    "..##########..",
+                    "..............",
+                };
+                const int w = 14, h = 10;
+                var tex = new Texture2D(w, h, TextureFormat.RGBA32, false)
+                { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Point, hideFlags = HideFlags.DontSave };
+                var px = new Color32[w * h];
+                for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    char ch = art[h - 1 - y][x];
+                    px[y * w + x] = ch == '#' ? new Color32(0x1E, 0x12, 0x06, 255)   // 진한 갈색 외곽선
+                        : ch == 'h' ? new Color32(0xFF, 0xF7, 0xB8, 255)            // 밝은 금빛 하이라이트
+                        : ch == 'g' ? new Color32(0xF5, 0xC5, 0x38, 255)            // 황금 본체
+                        : ch == 's' ? new Color32(0xB8, 0x7A, 0x14, 255)            // 아래 금빛 음영
+                        : ch == 'r' ? new Color32(0xEF, 0x44, 0x44, 255)            // 루비 보석
+                        : new Color32(0, 0, 0, 0);
+                }
+                tex.SetPixels32(px); tex.Apply();
+                _crown = Sprite.Create(tex, new UnityEngine.Rect(0, 0, w, h), new Vector2(.5f, .5f), 100f);
+                _crown.hideFlags = HideFlags.DontSave;
+                return _crown;
+            }
+        }
+
         /// <summary>도트 모서리(계단식으로 깎인) 9-slice 스프라이트. 예전 '둥근 모서리' 자리에 그대로 쓰인다.</summary>
         public static Sprite Rounded => _rounded != null ? _rounded : (_rounded = PixelSprite(16, 2, 0, 1f, 0, 1f, false));
 
@@ -466,13 +508,19 @@ namespace BlackWhale.UI.View
             var button = img.gameObject.AddComponent<Button>();
             button.targetGraphic = img;
             button.transition = Selectable.Transition.None; // 색 변화는 HoverUnderline이 직접 처리(회색 둥근 네모)
+            button.navigation = new Navigation { mode = Navigation.Mode.None }; // 마우스 전용: 버튼 클릭 후 Enter(채팅 열기)로 재실행 방지
             var text = Label(img.transform, label, fontSize, textColor);
             Stretch(text.rectTransform, 4, 2, 4, 2);
             var look = img.gameObject.AddComponent<HoverUnderline>();
             look.Init(button, text);
             img.gameObject.AddComponent<PressFeedback>(); // 누르는 동안 쑥 들어가는 눌림 효과
             look.Apply(background, textColor);
-            button.onClick.AddListener(() => UiSound.Play(UiSound.Kind.Click)); // 버튼 효과음(플레이 중에만)
+            button.onClick.AddListener(() =>
+            {
+                if (EventSystem.current != null && EventSystem.current.currentSelectedGameObject == button.gameObject)
+                    EventSystem.current.SetSelectedGameObject(null);
+                UiSound.Play(UiSound.Kind.Click); // 버튼 효과음(플레이 중에만)
+            });
             if (onClick != null) button.onClick.AddListener(() => onClick());
             return button;
         }

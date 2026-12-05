@@ -124,6 +124,7 @@ namespace BlackWhale.Tests
             Check(p1.holdings.Single(h => h.companyId == "AI").shares == 0 && p1.holdings.Single(h => h.companyId == "AI").activeShares == 0, "all AI shares are sold");
             Check(m.GetShareMarket().Single(c => c.companyId == "AI").fills.Any(f => f.playerId == "P1" && f.quantity == -10 && f.day == liquidatedOn), "the forced sale is a public fill");
             Check(m.LiquidatedThisTurn == 1 && m.LeveragedThisTurn == 1, "anonymous counts");
+            Check(m.LeveragedCompaniesThisTurn.SequenceEqual(new[] { "AI" }) && m.LiquidatedCompaniesThisTurn.SequenceEqual(new[] { "AI" }), "leveraged and liquidated company names are exposed publicly");
             m.LockPortfolios(); m.SettleTurn(new RequestContext("L", 1, Protocol.Reveal));
             int lever = AiReturn(m, "P1"), plain = AiReturn(m, "P2");
             // 10주 배분금(33.3% = 33,333,333원)의 -60% = 약 -20,000,000원 손실(총자산의 -20.0%)
@@ -194,12 +195,13 @@ namespace BlackWhale.Tests
             Check(g.Send(1, LeverageRules.Use, new CommandPayload { companyId = "AI" }).success, "P1 uses leverage by command");
             var s = g.Room.Snapshot();
             Check(s.leverageCount == 1 && s.liquidationCount == 0, "everyone sees one leverage");
+            Check(s.leverageCompanies != null && s.leverageCompanies.SequenceEqual(new[] { "AI" }), "everyone sees the leveraged company name");
             Check(g.Send(2, LeverageRules.Use, new CommandPayload { companyId = "AI" }).errorCode == "LEVERAGE_UNAVAILABLE", "P2 without the augment is refused");
             Check(g.Send(1, LeverageRules.Use, new CommandPayload { companyId = "BIO" }).errorCode == "LEVERAGE_USED", "P1 cannot use it twice");
             var views = g.Room.DrainMessages().Where(d => d.Message.type == "PLAYER_VIEW").GroupBy(d => d.PlayerId).ToDictionary(x => x.Key, x => x.Last().Message.playerView);
             Check(views["P1"].portfolio.leverageCompany == "AI" && views["P2"].portfolio.leverageCompany == null, "only P1's own view names the company");
             var copy = DtoCopy.Copy(s);
-            Check(copy.leverageCount == 1, "client copy keeps the count");
+            Check(copy.leverageCount == 1 && copy.leverageCompanies != null && copy.leverageCompanies.SequenceEqual(new[] { "AI" }), "client copy keeps the count and company");
             while (g.Room.Snapshot().phase != Protocol.Ended) g.Deadline();
             Check(g.Market.GetScoreboard(6)?.gameComplete == true, "game finishes");
         }

@@ -14,12 +14,14 @@ namespace BlackWhale.Rules
         {
             public int Uses;
             public int Turn, StartDay, LiquidatedDay;
+            public int Order, LiquidatedOrder;
             public string Company;
             public decimal Return, Extra; // Return: 1주 기준 누적 수익률(4배 적용), Extra: 정산에 더할 추가 손익(칸 합계)
             public bool Liquidated;
             public LeverageState Clone() => (LeverageState)MemberwiseClone();
         }
         private readonly Dictionary<string, LeverageState> leverage = new Dictionary<string, LeverageState>();
+        private int leverageSeq;
 
         private void ResetLeverage(string player) => leverage.Remove(player);
 
@@ -28,6 +30,12 @@ namespace BlackWhale.Rules
 
         public int LeveragedThisTurn => StockEnabled ? leverage.Values.Count(l => l.Turn == turn && turn > 0) : 0;
         public int LiquidatedThisTurn => StockEnabled ? leverage.Values.Count(l => l.Turn == turn && turn > 0 && l.Liquidated) : 0;
+        public string[] LeveragedCompaniesThisTurn => StockEnabled
+            ? leverage.Values.Where(l => l.Turn == turn && turn > 0).OrderBy(l => l.Order).Select(l => l.Company).ToArray()
+            : Array.Empty<string>();
+        public string[] LiquidatedCompaniesThisTurn => StockEnabled
+            ? leverage.Values.Where(l => l.Turn == turn && turn > 0 && l.Liquidated).OrderBy(l => l.LiquidatedOrder).Select(l => l.Company).ToArray()
+            : Array.Empty<string>();
 
         public RuleResult UseLeverage(RequestContext context, string company)
         {
@@ -41,7 +49,7 @@ namespace BlackWhale.Rules
             if (company == "BANK") return new RuleResult("LEVERAGE_BANK");
             if (company == null || !InvestmentRules.CompanyIds.Contains(company)) return new RuleResult("INVALID_COMPANY");
             int prevUses = existing?.Uses ?? 0;
-            leverage[context.PlayerId] = new LeverageState { Uses = prevUses + 1, Turn = turn, Company = company, StartDay = ProcessedDay };
+            leverage[context.PlayerId] = new LeverageState { Uses = prevUses + 1, Turn = turn, Company = company, StartDay = ProcessedDay, Order = ++leverageSeq };
             return new RuleResult();
         }
 
@@ -61,7 +69,7 @@ namespace BlackWhale.Rules
             if (l == null || l.Liquidated || !held) return;
             l.Return += heldChange * LeverageRules.Multiplier;
             if (l.Return * 10000m > LeverageRules.LiquidationBps) return;
-            l.Liquidated = true; l.LiquidatedDay = day;
+            l.Liquidated = true; l.LiquidatedDay = day; l.LiquidatedOrder = ++leverageSeq;
             // 직접 전부 판 것과 똑같이 처리(다른 증강 보너스 확정, 보유 기록 초기화)
             if (p.Shares[l.Company] != 0) RealizeAugmentBonus(p, player, l.Company);
             int sold = 0;
@@ -85,12 +93,6 @@ namespace BlackWhale.Rules
             return extra;
         }
 
-        private long LeverageExtraProfit(string player, string company, long investable, int maxQty, decimal baseGain)
-        {
-            decimal extra = CappedLeverageExtra(player, company, maxQty, baseGain);
-            return extra == 0 ? 0 : (long)Math.Round(investable * extra / StockRules.Slots, MidpointRounding.AwayFromZero);
-        }
-
         private void DecorateLeveragePortfolio(string player, PortfolioState state)
         {
             if (!leverage.TryGetValue(player, out var l)) return;
@@ -104,7 +106,8 @@ namespace BlackWhale.Rules
         private Action CaptureLeverageState()
         {
             var saved = leverage.ToDictionary(v => v.Key, v => v.Value.Clone());
-            return () => { leverage.Clear(); foreach (var v in saved) leverage[v.Key] = v.Value.Clone(); };
+            int savedSeq = leverageSeq;
+            return () => { leverage.Clear(); foreach (var v in saved) leverage[v.Key] = v.Value.Clone(); leverageSeq = savedSeq; };
         }
     }
 }

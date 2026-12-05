@@ -33,8 +33,10 @@ namespace BlackWhale.Shared
     public interface ILeverageMarket
     {
         RuleResult UseLeverage(RequestContext context, string company);
-        /// <summary>이번 턴에 레버리지를 건 사람 수 / 강제 청산된 사람 수(누구인지는 숨김).</summary>
+        /// <summary>이번 턴에 레버리지를 건 사람 수 / 강제 청산된 사람 수 및 대상 기업 목록(누구인지는 숨김).</summary>
         int LeveragedThisTurn { get; }
         int LiquidatedThisTurn { get; }
+        string[] LeveragedCompaniesThisTurn { get; }
+        string[] LiquidatedCompaniesThisTurn { get; }
     }
 }

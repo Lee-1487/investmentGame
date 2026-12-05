@@ -356,6 +356,17 @@ namespace BlackWhale.UI.State
         // 내부
         // ------------------------------------------------------------------
 
+        /// <summary>실시간 경쟁 채팅 및 퀵 리액션 전송(매매 버튼을 잠그지 않는다).</summary>
+        public CommandStatus SendChat(string text)
+        {
+            if (Store.Public == null || Store.Public.phase == Protocol.Ended) return CommandStatus.NoState;
+            string clean = (text ?? "").Replace("\r", " ").Replace("\n", " ").Trim();
+            if (clean.Length == 0) return Block(ErrorCodes.InvalidRequest);
+            if (clean.Length > 40) clean = clean.Substring(0, 40);
+            Send(CommandTypes.SendChat, new CommandPayload { chatText = clean }, notify: false);
+            return CommandStatus.Sent;
+        }
+
         public CommandStatus RefreshPlayerView()
         {
             if (Store.Public == null || Store.Public.turn == 0) return CommandStatus.NoState;

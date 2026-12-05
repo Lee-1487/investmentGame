@@ -276,6 +276,12 @@ namespace BlackWhale.Flow
                 if (cache.TryGetValue(key, out previous))
                     return Reply(member.Id, previous.Fingerprint == fingerprint ? Copy(previous.Result)
                         : CommandResult.Fail(command, "REQUEST_ID_CONFLICT"));
+                if (command.type == "SEND_CHAT")
+                {
+                    CommandResult chatRes = ExecuteChat(member, command, receivedAtServerSeconds - origin - pausedSeconds);
+                    cache[key] = new Cached { Fingerprint = fingerprint, Result = Copy(chatRes) };
+                    return Reply(member.Id, chatRes);
+                }
                 if (paused) return Reply(member.Id, CommandResult.Fail(command, ErrorCodes.GamePaused));
                 string quotaKey = member.Id + ":" + turn;
                 int count;
@@ -296,6 +302,14 @@ namespace BlackWhale.Flow
                 cache[key] = new Cached { Fingerprint = fingerprint, Result = Copy(result) };
                 return Reply(member.Id, result);
             }
+        }
+        private CommandResult ExecuteChat(Member member, Command command, double now)
+        {
+            string raw = (command.payload?.chatText ?? "").Replace("\r", " ").Replace("\n", " ").Trim();
+            if (raw.Length == 0) return CommandResult.Fail(command, "INVALID_REQUEST");
+            if (raw.Length > 40) raw = raw.Substring(0, 40);
+            Broadcast(new ServerMessage { type = "CHAT_MESSAGE", chat = new ChatMessage { playerId = member.Id, text = raw, serverSeconds = Math.Max(0, now) } });
+            return Success(command);
         }
         private CommandResult Execute(Member member, Command command, double now)
         {
@@ -742,6 +756,8 @@ namespace BlackWhale.Flow
                 draw = DrawState(),
                 leverageCount = StockMode && market is ILeverageMarket lever ? lever.LeveragedThisTurn : 0,
                 liquidationCount = StockMode && market is ILeverageMarket levered ? levered.LiquidatedThisTurn : 0,
+                leverageCompanies = StockMode && market is ILeverageMarket leverCos ? leverCos.LeveragedCompaniesThisTurn : new string[0],
+                liquidatedCompanies = StockMode && market is ILeverageMarket liqCos ? liqCos.LiquidatedCompaniesThisTurn : new string[0],
                 shareMarket = StockMode && turn > 0 ? Stock.GetShareMarket() : new CompanyShareState[0],
                 liveAssets = StockMode && turn > 0
                     ? (phase == Protocol.Result || phase == Protocol.Ended
@@ -807,7 +823,8 @@ namespace BlackWhale.Flow
                     augmentId = input.payload.augmentId,
                     shareOrders = input.payload.shareOrders?.Select(v => v == null ? null : new ShareOrder { companyId = v.companyId, targetShares = v.targetShares }).ToArray(),
                     seatPreferences = (string[])input.payload.seatPreferences?.Clone(),
-                    drawing = (int[])input.payload.drawing?.Clone(), drawLabel = input.payload.drawLabel } };
+                    drawing = (int[])input.payload.drawing?.Clone(), drawLabel = input.payload.drawLabel,
+                    chatText = input.payload.chatText } };
         }
         private static CommandResult Copy(CommandResult input)
         {
@@ -844,6 +861,7 @@ namespace BlackWhale.Flow
                     writer.Write(c.payload.seatPreferences?.Length ?? -1);
                     if (c.payload.seatPreferences != null) foreach (var seat in c.payload.seatPreferences) writer.Write(seat ?? "");
                     writer.Write(c.payload.drawLabel ?? "");
+                    writer.Write(c.payload.chatText ?? "");
                     writer.Write(c.payload.drawing?.Length ?? -1);
                     if (c.payload.drawing != null) foreach (int point in c.payload.drawing) writer.Write(point);
                     writer.Write(c.payload.investments?.Length ?? -1);

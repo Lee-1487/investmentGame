@@ -532,6 +532,9 @@ namespace BlackWhale.UI.View
                     : (state.lobbySettings?.daySeconds ?? StockRules.DaySeconds) + "초마다 하루가 공개됩니다. 현재 " + StockRules.CurrentDay(state, v?.portfolio) + "일차\n"
                     : "")  // 정보 구매 창 아래 안내 문구는 표시하지 않음
                     + string.Join(" / ", (v?.portfolio?.insights ?? Array.Empty<StockInsight>()).Select(i => i.companyId + " 이벤트 성공 가능성 " + DisplayFormat.Percent(i.probabilityBps, false)));
+            bool hasHistoryText = windows && !string.IsNullOrWhiteSpace(_publicHistory.text);
+            _publicHistory.gameObject.SetActive(hasHistoryText);
+            UiKit.Stretch(_grid, 0, hasHistoryText ? 76 : 34, 0, 0);
             foreach (var card in _cards) card.Refresh();
             if (_zoomCompany != null)
             {
