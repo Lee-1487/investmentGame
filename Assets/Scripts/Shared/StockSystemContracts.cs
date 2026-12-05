@@ -105,6 +105,9 @@ namespace BlackWhale.Shared
         public int buyDays, heldDays;
         public bool steadyBuyReady, holdToEndReady;
         public long estimatedAugmentBonus;
+        /// <summary>평단가: 지금 들고 있는 주식의 평균 매수가(0일 대비 bps, 차트 세로축과 같은 단위). 매수가 = 산 날 봉의 종가.
+        /// entryDay = 그중 가장 먼저 산 날(1~30). 0이면 아직 체결이 확정된 주식이 없어 평단가가 없다.</summary>
+        public int averageEntryBps, entryDay;
     }
     [Serializable] public sealed class StockInsight { public string companyId, message; public int probabilityBps; }
     [Serializable] public sealed class PortfolioState

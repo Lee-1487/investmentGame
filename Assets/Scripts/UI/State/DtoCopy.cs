@@ -67,7 +67,8 @@ namespace BlackWhale.UI.State
         private static PortfolioHolding CopyHolding(PortfolioHolding s)
             => s == null ? null : new PortfolioHolding { companyId = s.companyId, shares = s.shares, activeShares = s.activeShares,
                 consecutiveTurns = s.consecutiveTurns, buyDays = s.buyDays, heldDays = s.heldDays,
-                steadyBuyReady = s.steadyBuyReady, holdToEndReady = s.holdToEndReady, estimatedAugmentBonus = s.estimatedAugmentBonus };
+                steadyBuyReady = s.steadyBuyReady, holdToEndReady = s.holdToEndReady, estimatedAugmentBonus = s.estimatedAugmentBonus,
+                averageEntryBps = s.averageEntryBps, entryDay = s.entryDay };
 
         public static PublicState Copy(PublicState s)
             => s == null ? null : new PublicState

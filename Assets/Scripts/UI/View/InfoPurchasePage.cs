@@ -320,6 +320,7 @@ namespace BlackWhale.UI.View
                 id => LiveScreenModels.Name(store.Public, SwapRules.DisplayPlayer(store.Public, id)),
                 id => Palette.Player(SwapRules.DisplayPlayer(store.Public, id)));
             else _zoomChart.SetTradeIntervals(intervals, !store.OrderLocked);
+            _zoomChart.ShowAverageEntry(store.Public, store.View?.portfolio, _zoomCompany, revealed != null); // 내 평단가 노란 점선
             // 확대된 실시간 투자 차트에서만 본인의 체결 B/S를 표시합니다.
             // 투자 결과 확대 차트에서도 B/S는 본인 체결만 표시하고,
             // 다른 플레이어는 SetRevealedInvestments가 그리는 색상 구간으로만 표시합니다.
@@ -780,6 +781,7 @@ namespace BlackWhale.UI.View
             _chart.ShowTradeLabels = false; // 예약·진입청산 구간은 띠만(시가·종가 글자 없음)
             if (revealed != null) _chart.ClearTradeOverlays(); // 시장 공개·투자 결과: 진입·청산·수익률 표시 없이 주가만
             else _chart.SetTradeIntervals(_c.Store.TradePlans.ChartIntervals(_c.Store.View, _c.Store.CurrentTurn, _companyId, _c.Store.OrderLocked), !_c.Store.OrderLocked);
+            _chart.ShowAverageEntry(_c.Store.Public, _c.Store.View?.portfolio, _companyId, revealed != null); // 내 평단가 노란 점선
         }
 
         private void OnHover(int? day)

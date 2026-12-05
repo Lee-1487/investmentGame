@@ -176,6 +176,45 @@ namespace BlackWhale.UI.View
             SetVerticesDirty();
         }
 
+        // 평단가 선: 지금 들고 있는 주식의 평균 매수가(산 날 봉의 종가 평균)를 노란 점선으로, 처음 산 날부터 오른쪽 끝까지 긋는다.
+        public static readonly Color32 AverageEntryColor = new Color32(0xFF, 0xD5, 0x4F, 0xFF);
+        private int? _averageEntryBps;
+        private int _averageEntryDay;
+        private Text _averageEntryLabel;
+        /// <summary>실시간 매매 중이면 이 기업의 내 평단가 선을 켜고, 아니면 끈다.</summary>
+        public void ShowAverageEntry(PublicState state, PortfolioState portfolio, string companyId, bool revealed)
+        {
+            var h = !revealed && state?.stockSystem == true && state.phase == Protocol.Investment && companyId != "BANK"
+                ? portfolio?.holdings?.FirstOrDefault(x => x != null && x.companyId == companyId && x.activeShares > 0 && x.entryDay > 0) : null;
+            SetAverageEntry(h?.averageEntryBps, h?.entryDay ?? 0);
+        }
+        /// <summary>평단가(0일 대비 bps)와 처음 산 날. null이면 선과 글자를 숨긴다.</summary>
+        public void SetAverageEntry(int? bps, int entryDay)
+        {
+            entryDay = Mathf.Clamp(entryDay, 0, DayAxis.Count - 1);
+            if (bps.HasValue && _averageEntryLabel == null)
+            {
+                _averageEntryLabel = UiKit.Label(transform, "", 10, AverageEntryColor, TextAnchor.LowerLeft, FontStyle.Bold);
+                _averageEntryLabel.name = "AverageEntryLabel";
+                _averageEntryLabel.raycastTarget = false;
+                _averageEntryLabel.horizontalOverflow = HorizontalWrapMode.Overflow;
+            }
+            if (_averageEntryLabel != null)
+            {
+                _averageEntryLabel.gameObject.SetActive(bps.HasValue);
+                if (bps.HasValue)
+                {
+                    // 차트 제목의 현재가와 같은 단위(10,000 + 0일 대비 bps)로 보여 준다.
+                    _averageEntryLabel.text = "평단 " + (10000 + bps.Value).ToString("N0");
+                    float fx = (entryDay + .5f) / DayAxis.Count, fy = Mathf.Clamp((float)_verticalRange.Fraction(bps.Value), 0f, .86f);
+                    UiKit.Place(_averageEntryLabel.rectTransform, new Vector2(fx, fy), new Vector2(0, 0), new Vector2(2, 2), new Vector2(90, 13));
+                }
+            }
+            if (_averageEntryBps == bps && _averageEntryDay == entryDay) return;
+            _averageEntryBps = bps; _averageEntryDay = entryDay;
+            SetVerticesDirty();
+        }
+
         private StockFill[] fills = new StockFill[0];
         private RectTransform _fillMarkerRoot;
         private string _fillMarkerKey;
@@ -527,6 +566,15 @@ namespace BlackWhale.UI.View
                 float markerHeight = markerWidth * .82f;
                 float y = FillMarkerY(r, fill, markerHeight, i);
                 FillMarker(vh, x, y, markerWidth, markerHeight, fill.quantity > 0 ? UpColor : DownColor, fill.quantity > 0);
+            }
+            // 평단가 점선(봉 위에 그려 어느 높이에서 샀는지 바로 보이게)
+            if (_averageEntryBps.HasValue)
+            {
+                float ay = Mathf.Clamp(ValueY(r, _averageEntryBps.Value), r.yMin + 1f, r.yMax - 1f);
+                float ax = DayAxis.CenterX(_averageEntryDay, r.xMin, r.width); // 처음 산 날 봉의 종가 위치에서 시작
+                Quad(vh, ax - 3f, ay - 3f, ax + 3f, ay + 3f, AverageEntryColor); // 처음 산 지점 점
+                for (float x = ax; x < r.xMax; x += 7f)
+                    Quad(vh, x, ay - 0.75f, Mathf.Min(x + 4f, r.xMax), ay + 0.75f, AverageEntryColor);
             }
             // 네모칸 테두리는 가로줄·봉·띠보다 나중에(맨 위에) 네 변 모두 그려 온전히 보이게 한다.
             // 예약된 구간도 선택 네모칸과 같은 모양(채움 + 네 변 테두리)으로 그린다.
