@@ -40,6 +40,15 @@ namespace BlackWhale.UI.View
             if (Cache.TryGetValue(augmentId, out var cached)) return cached;
 
             var path = ResourcePathOf(augmentId);
+            var sprite = LoadSprite(path);
+            if (sprite == null && augmentId == "MAJOR_SHAREHOLDER" && !ImagePathOverrides.ContainsKey(augmentId))
+                sprite = LoadSprite(ResourcePrefix + "CONCENTRATION");
+            Cache[augmentId] = sprite;
+            return sprite;
+        }
+
+        private static Sprite LoadSprite(string path)
+        {
             var sprite = Resources.Load<Sprite>(path);
             if (sprite == null)
             {
@@ -48,10 +57,9 @@ namespace BlackWhale.UI.View
                 {
                     sprite = Sprite.Create(texture, new Rect(0, 0, texture.width, texture.height),
                         new Vector2(0.5f, 0.5f), 100f);
-                    sprite.name = "Augment_" + augmentId;
+                    sprite.name = "Augment_" + path;
                 }
             }
-            Cache[augmentId] = sprite;
             return sprite;
         }
 
@@ -67,7 +75,7 @@ namespace BlackWhale.UI.View
             if (augmentId == "DOWNTURN_EXPLORER" && image.sprite == null)
             {
                 image.color = Palette.Card;
-                var symbol = UiKit.Label(image.transform, "3", Mathf.RoundToInt(size * .45f), Palette.Accent,
+                var symbol = UiKit.Label(image.transform, "▼", Mathf.RoundToInt(size * .45f), Palette.Bad,
                     TextAnchor.MiddleCenter, FontStyle.Bold);
                 UiKit.Stretch(symbol.rectTransform, 4, 4, 4, 4);
             }

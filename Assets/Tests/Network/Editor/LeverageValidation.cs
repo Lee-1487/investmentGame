@@ -63,38 +63,38 @@ namespace BlackWhale.Tests
 
         private static void Catalog()
         {
-            Check(StockRules.Augments.Contains(LeverageRules.Id) && StockRules.Augments.Contains("LONG_TERM") && StockRules.Augments.Length == 10, "leverage is added next to long-term, ten augments");
-            Check(StockRules.Name(LeverageRules.Id) == "풀베팅 (위험)" && StockRules.Description(LeverageRules.Id).Contains("2배"), "name and description");
-            // 장기 투자의 힘 + 풀베팅: 장기 투자는 원래 수익의 3배(그대로), 레버리지는 원래 수익만큼 한 번 더.
+            Check(StockRules.Augments.Contains(LeverageRules.Id) && StockRules.Augments.Contains("LONG_TERM") && StockRules.Augments.Length == 8, "leverage is added next to long-term, eight augments");
+            Check(StockRules.Name(LeverageRules.Id) == "풀베팅 (위험)" && StockRules.Description(LeverageRules.Id).Contains("4배"), "name and description");
+            // 장기 투자의 힘(2배) + 풀베팅(4배 = 원래 + 3배 추가)
             var m = Line(41, 3000, false);
             OwnedAugments(m, "P1").Add("LONG_TERM"); OwnedAugments(m, "P1").Add(LeverageRules.Id); OwnedAugments(m, "P2").Add("LONG_TERM");
             foreach (var p in new[] { "P1", "P2", "P3" }) Check(m.SetPosition(Live(p), new ShareOrder { companyId = "AI", targetShares = 5 }).Success, "buy");
             Check(m.UseLeverage(Live("P1"), "AI").Success, "lever");
             m.LockPortfolios(); m.SettleTurn(new RequestContext("L", 1, Protocol.Reveal));
             int plain = AiReturn(m, "P3"), longTerm = AiReturn(m, "P2"), both = AiReturn(m, "P1");
-            Check(plain > 0 && Math.Abs(longTerm - plain * 3) <= 3, "long-term still triples the plain gain");
-            Check(Math.Abs(both - (longTerm + plain)) <= 3, "leverage adds one more plain gain on top of long-term (x3 + x1)");
+            Check(plain > 0 && Math.Abs(longTerm - plain * 2) <= 3, "long-term doubles the plain gain");
+            Check(Math.Abs(both - (longTerm + plain * 3)) <= 3, "leverage adds three more plain gains on top of long-term (x2 + x3)");
         }
 
         private static void Doubles()
         {
             foreach (bool down in new[] { false, true })
             {
-                var m = Line(42, 1200, down);
+                var m = Line(42, 900, down); // 9% * 4 = 36% (no liquidation at -40%)
                 OwnedAugments(m, "P1").Add(LeverageRules.Id);
                 foreach (var p in new[] { "P1", "P2" }) Check(m.SetPosition(Live(p), new ShareOrder { companyId = "AI", targetShares = 10 }).Success, "buy");
                 Check(m.UseLeverage(Live("P1"), "AI").Success, "lever before day one");
                 var portfolio = m.GetPortfolio("P1");
-                Check(portfolio.leverageTurn == 1 && portfolio.leverageCompany == "AI" && !portfolio.leverageLiquidated, "portfolio shows the leverage");
+                Check(portfolio.leverageTurn == 1 && portfolio.leverageUses == 1 && portfolio.leverageCompany == "AI" && !portfolio.leverageLiquidated, "portfolio shows the leverage");
                 Check(m.GetPortfolio("P2").leverageTurn == 0 && m.GetPortfolio("P2").leverageCompany == null, "others' portfolios do not");
                 m.LockPortfolios(); m.SettleTurn(new RequestContext("L", 1, Protocol.Reveal));
                 int lever = AiReturn(m, "P1"), plain = AiReturn(m, "P2");
-                Check(plain != 0 && Math.Abs(lever - plain * 2) <= 2, (down ? "losses" : "gains") + " are doubled (" + lever + " vs " + plain + ")");
-                Check(Math.Abs(AiProfit(m, "P1") - AiProfit(m, "P2") * 2) <= 2, "settled money is doubled too");
+                Check(plain != 0 && Math.Abs(lever - plain * 4) <= 4, (down ? "losses" : "gains") + " are quadrupled (" + lever + " vs " + plain + ")");
+                Check(Math.Abs(AiProfit(m, "P1") - AiProfit(m, "P2") * 4) <= 4, "settled money is quadrupled too");
                 Check(m.GetRevealedMarket(new RequestContext("L", 1, Protocol.Reveal)).Single(c => c.companyId == "AI").investments.Single(p => p.playerId == "P1").returnBps == lever,
                     "revealed summary matches settlement");
             }
-            // 10일차에 걸면 11일차부터만 2배
+            // 10일차에 걸면 11일차부터만 4배
             var mid = Line(43, 3000, false);
             OwnedAugments(mid, "P1").Add(LeverageRules.Id);
             foreach (var p in new[] { "P1", "P2" }) mid.SetPosition(Live(p), new ShareOrder { companyId = "AI", targetShares = 10 });
@@ -103,12 +103,12 @@ namespace BlackWhale.Tests
             Check(mid.UseLeverage(Live("P1"), "AI").Success && mid.GetPortfolio("P1").leverageStartDay == 10, "lever on day ten");
             mid.LockPortfolios(); mid.SettleTurn(new RequestContext("L", 1, Protocol.Reveal));
             int full = AiReturn(mid, "P2");
-            Check(Math.Abs(AiReturn(mid, "P1") - (full + (full - before))) <= 3, "only days after the leverage are doubled");
+            Check(Math.Abs(AiReturn(mid, "P1") - (full + 3 * (full - before))) <= 4, "only days after the leverage are quadrupled");
         }
 
         private static void Liquidation()
         {
-            var m = Line(44, 6000, true); // AI -60% over 30 days = -2%/day, leveraged -4%/day
+            var m = Line(44, 9000, true); // AI -90% over 30 days = -3%/day, leveraged -12%/day -> liquidates on day 5 at -60%
             OwnedAugments(m, "P1").Add(LeverageRules.Id);
             foreach (var p in new[] { "P1", "P2" }) m.SetPosition(Live(p), new ShareOrder { companyId = "AI", targetShares = 10 });
             m.UseLeverage(Live("P1"), "AI");
@@ -119,14 +119,17 @@ namespace BlackWhale.Tests
                 if (liquidatedOn == 0 && m.GetPortfolio("P1").leverageLiquidated) liquidatedOn = d;
             }
             var p1 = m.GetPortfolio("P1");
-            Check(liquidatedOn > 0 && liquidatedOn < 12, "liquidated early (day " + liquidatedOn + ")");
-            Check(p1.leverageReturnBps <= LeverageRules.LiquidationBps && p1.leverageReturnBps > LeverageRules.LiquidationBps - 800, "liquidation happens right at the -30% line (" + p1.leverageReturnBps + ")");
+            Check(liquidatedOn == 5, "liquidated on day 5 at -60% (day " + liquidatedOn + ")");
+            Check(p1.leverageReturnBps <= LeverageRules.LiquidationBps && p1.leverageReturnBps > LeverageRules.LiquidationBps - 1300, "liquidation happens right at the -60% line (" + p1.leverageReturnBps + ")");
             Check(p1.holdings.Single(h => h.companyId == "AI").shares == 0 && p1.holdings.Single(h => h.companyId == "AI").activeShares == 0, "all AI shares are sold");
             Check(m.GetShareMarket().Single(c => c.companyId == "AI").fills.Any(f => f.playerId == "P1" && f.quantity == -10 && f.day == liquidatedOn), "the forced sale is a public fill");
             Check(m.LiquidatedThisTurn == 1 && m.LeveragedThisTurn == 1, "anonymous counts");
             m.LockPortfolios(); m.SettleTurn(new RequestContext("L", 1, Protocol.Reveal));
             int lever = AiReturn(m, "P1"), plain = AiReturn(m, "P2");
-            Check(lever > plain && lever <= -2900 && lever > -3800, "liquidation caps the loss near -30% (" + lever + " vs holding " + plain + ")");
+            // 10주 배분금(33.3% = 33,333,333원)의 -60% = 약 -20,000,000원 손실(총자산의 -20.0%)
+            Check(lever > plain && lever <= -5900 && lever > -7200, "liquidation caps the loss near -60% of allocated shares (" + lever + " vs holding " + plain + ")");
+            long expectedLoss = StockRules.InitialAssets * 10L / 30L * (-6000) / 10000L;
+            Check(Math.Abs(AiProfit(m, "P1") - expectedLoss) <= 10, "allocated 10/30 share capital loses 60% (~20.0% of total assets)");
             Check(m.SetPosition(Live("P1"), new ShareOrder { companyId = "AI", targetShares = 1 }).ErrorCode == "ORDER_LOCKED", "turn locked");
         }
 
@@ -138,17 +141,23 @@ namespace BlackWhale.Tests
             Check(m.UseLeverage(Live("P1"), "BANK").ErrorCode == "LEVERAGE_BANK", "not on BANK");
             Check(m.UseLeverage(Live("P1"), "NOPE").ErrorCode == "INVALID_COMPANY", "unknown company");
             Check(m.UseLeverage(Live("P1"), "BIO").Success, "first use");
-            Check(m.UseLeverage(Live("P1"), "AI").ErrorCode == "LEVERAGE_USED", "second use in the same turn");
+            Check(m.UseLeverage(Live("P1"), "AI").ErrorCode == "LEVERAGE_USED", "second use in the same turn is blocked");
             m.LockPortfolios(); m.SettleTurn(new RequestContext("L", 1, Protocol.Reveal));
             m.BeginTurn(new RequestContext("L", 2, Protocol.Info), Players); m.BeginLiveTrading();
-            Check(m.UseLeverage(Live("P1", 2), "AI").ErrorCode == "LEVERAGE_USED", "still used in the next turn");
-            var p = m.GetPortfolio("P1");
-            Check(p.leverageTurn == 1 && p.leverageCompany == null && m.LeveragedThisTurn == 0, "next turn: no active leverage, button stays gone");
-            var s = new PublicState { stockSystem = true, phase = Protocol.Investment };
-            Check(!LeverageRules.CanUse(s, p, "AI"), "client hides the button after use");
+            var p2 = m.GetPortfolio("P1");
+            var s2 = new PublicState { turn = 2, stockSystem = true, phase = Protocol.Investment };
+            Check(p2.leverageUses == 1 && LeverageRules.CanUse(s2, p2, "AI"), "second use is available on the next turn");
+            Check(m.UseLeverage(Live("P1", 2), "AI").Success, "second use succeeds on turn 2");
+            m.LockPortfolios(); m.SettleTurn(new RequestContext("L", 2, Protocol.Reveal));
+            m.BeginTurn(new RequestContext("L", 3, Protocol.Info), Players); m.BeginLiveTrading();
+            Check(m.UseLeverage(Live("P1", 3), "FOOD").ErrorCode == "LEVERAGE_USED", "third use is blocked after 2 uses");
+            var p3 = m.GetPortfolio("P1");
+            var s3 = new PublicState { turn = 3, stockSystem = true, phase = Protocol.Investment };
+            Check(p3.leverageUses == 2 && p3.leverageCompany == null && m.LeveragedThisTurn == 0, "turn 3: exhausted uses, button stays gone");
+            Check(!LeverageRules.CanUse(s3, p3, "AI"), "client hides the button after 2 uses");
             var fresh = new PortfolioState { augments = new[] { LeverageRules.Id } };
-            Check(LeverageRules.CanUse(s, fresh, "AI") && !LeverageRules.CanUse(s, fresh, "BANK"), "client shows it for non-BANK before use");
-            s.swapTurn = true; Check(!LeverageRules.CanUse(s, fresh, "AI"), "client hides it in the swap turn");
+            Check(LeverageRules.CanUse(s3, fresh, "AI") && !LeverageRules.CanUse(s3, fresh, "BANK"), "client shows it for non-BANK before use");
+            s3.swapTurn = true; Check(!LeverageRules.CanUse(s3, fresh, "AI"), "client hides it in the swap turn");
         }
 
         private sealed class Game

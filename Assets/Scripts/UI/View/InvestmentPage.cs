@@ -851,7 +851,7 @@ namespace BlackWhale.UI.View
             if (_orderMessage != null && !string.IsNullOrEmpty(result.Message))
             {
                 _orderMessage.text = result.Message;
-                _orderMessage.color = Palette.Up;
+                _orderMessage.color = Palette.Bad;
             }
             // 거절 이유를 그래프 바로 아래에도 보여 준다(클릭이 무시된 것처럼 보이지 않게)
             if (!string.IsNullOrEmpty(result.Message) && _chartTips.TryGetValue(companyId, out var tip) && tip != null)
@@ -935,7 +935,7 @@ namespace BlackWhale.UI.View
             _orderMessage.text = empty ? "예약 구간과 비중은 마감 때 자동 적용됩니다. 구간이 없는 기업만 0→5일로 투자합니다."
                 : error.Length > 0 ? ErrorMessages.ToKorean(error)
                 : "예약·비중은 마감 때 자동 적용됩니다. 지금 확정하면 편집이 잠깁니다.";
-            _orderMessage.color = error.Length > 0 && !empty ? Palette.Up : Palette.SubText;
+            _orderMessage.color = error.Length > 0 && !empty ? Palette.Bad : Palette.SubText;
             UiKit.SetButton(_submitButton, pending ? "확정 중…" : "주문 확정", can,
                 can ? Palette.Accent : Palette.Disabled, can ? Color.white : Palette.DisabledText);
 
@@ -956,7 +956,7 @@ namespace BlackWhale.UI.View
             int holding = iv.exitDay - iv.entryDay;
             bool ok = holding >= UiRules.MinHoldingDays && holding <= UiRules.MaxHoldingDays;
             hold.text = "보유 " + holding + "일";
-            hold.color = ok ? Palette.SubText : Palette.Up;
+            hold.color = ok ? Palette.SubText : Palette.Bad;
         }
 
         private string MouseOrderRangeError(string company)

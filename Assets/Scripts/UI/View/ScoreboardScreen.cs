@@ -125,8 +125,8 @@ namespace BlackWhale.UI.View
                 UiKit.Stretch(cols, 6, 0, 6, 0);
 
                 // 순위 + 변화
-                string delta = p.RankDelta > 0 ? "<color=#FF4D4F>▲" + p.RankDelta + "</color>"
-                    : p.RankDelta < 0 ? "<color=#3D8BFF>▼" + (-p.RankDelta) + "</color>"
+                string delta = p.RankDelta > 0 ? "<color=#22C55E>▲" + p.RankDelta + "</color>"
+                    : p.RankDelta < 0 ? "<color=#EF4444>▼" + (-p.RankDelta) + "</color>"
                     : "<color=#B39C74>-</color>";
                 Column(cols, "<size=24><b>" + p.Rank + "</b></size>  <size=12>" + delta + "</size>", 0.00f, 0.15f, TextAnchor.MiddleLeft, 14, Palette.Text);
 

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using BlackWhale.Bots;
@@ -138,15 +138,22 @@ namespace BlackWhale.UI.Dev
                     }
                     int day = view.portfolio.processedDay;
                     int? next = days.Skip(day + 1).FirstOrDefault(v => v.HasValue);
-                    int max = holding.activeShares + view.portfolio.AvailableToBuy(supply);
-                    int target = next.HasValue && next < days[day] ? 0 : max;
+                    int active = holding.activeShares;
+                    int maxLong = Math.Max(0, active) + view.portfolio.AvailableToBuy(supply);
+                    bool shortOnly = StockRules.CanShort(view.portfolio.augments, id);
+                    int maxShort = Math.Max(0, -active) + view.portfolio.AvailableToShort(supply);
+                    bool fallingExpected = next.HasValue && days[day].HasValue && next < days[day];
+                    int target = shortOnly
+                        ? (fallingExpected ? -maxShort : 0)
+                        : (fallingExpected ? 0 : maxLong);
                     if (s.swapTurn)
                     {
-                        // [실험] 교환 턴: 조종 중인 남의 계좌를 떨어뜨리는 게 목표. 내릴 것 같은 기업만 꽉 채우고 BANK는 비운다.
+                        // [실험] 교환 턴: 조종 중인 남의 계좌를 떨어뜨리는 게 목표. 하락 전용 계좌면 상승 예상 시 매도(-maxShort), 일반 계좌면 하락 예상 시 매수(maxLong).
                         bool falling = next.HasValue ? next < days[day] : day >= 1 && days[day].HasValue && days[day - 1].HasValue && days[day] < days[day - 1];
-                        target = holding.companyId != "BANK" && falling ? max : 0;
+                        if (holding.companyId == "BANK") target = 0;
+                        else target = shortOnly ? (!falling ? -maxShort : 0) : (falling ? maxLong : 0);
                     }
-                    if (holding.activeShares == target) continue;
+                    if (active == target) continue;
                     controller.SetStockPosition(id, target); break;
                 }
                 since = now; return;

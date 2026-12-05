@@ -370,7 +370,7 @@ namespace BlackWhale.UI.View
                     if (CanPlan)
                     {
                         int entry = interval.entryDay, exit = interval.exitDay;
-                        var remove = UiKit.Button(row, "예약 취소", 12, Palette.Card, Palette.Up, () => CancelReservation(index, entry, exit));
+                        var remove = UiKit.Button(row, "예약 취소", 12, Palette.Card, Palette.Bad, () => CancelReservation(index, entry, exit));
                         remove.name = "RemovePlan_" + i;
                         UiKit.Place((RectTransform)remove.transform, new Vector2(1, .5f), new Vector2(1, .5f), Vector2.zero, new Vector2(76, 28));
                     }

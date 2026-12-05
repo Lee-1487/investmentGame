@@ -716,7 +716,7 @@ namespace BlackWhale.UI.EditorTools
                 GUI.Label(new Rect(plot.x + (day + .5f) * slot - 10, plot.yMax + 3, 40, 18), day + "일", EditorStyles.whiteMiniLabel);
             EditorGUILayout.LabelField(generated
                 ? $"규칙 생성 · 기본 {sample.StartDay}~{sample.EndDay}일 · hidden {sample.Hidden} · 시드 {seed}"
-                : "실제 게임과 동일한 가격 데이터 · 빨강: 양봉 · 파랑: 음봉 · 적용 배율 " + scale.ToString("P1"), EditorStyles.miniLabel);
+                : "실제 게임과 동일한 가격 데이터 · 초록: 양봉 · 빨강: 음봉 · 적용 배율 " + scale.ToString("P1"), EditorStyles.miniLabel);
         }
     }
 }

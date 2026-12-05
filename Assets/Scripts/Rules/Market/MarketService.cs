@@ -324,8 +324,10 @@ namespace BlackWhale.Rules
             {
                 playerId = p.playerId, startingAssets = p.startingAssets, profit = p.profit,
                 endingAssets = p.endingAssets, turnReturnBps = p.turnReturnBps,
+                baseProfit = p.baseProfit, augmentBonus = p.augmentBonus,
                 companyProfits = p.companyProfits.Select(c => new CompanyProfit { companyId = c.companyId,
-                    allocatedAssets = c.allocatedAssets, profit = c.profit, returnBps = c.returnBps }).ToList()
+                    allocatedAssets = c.allocatedAssets, profit = c.profit,
+                    baseProfit = c.baseProfit, augmentBonus = c.augmentBonus, returnBps = c.returnBps }).ToList()
             }).ToArray() : null;
         }
 

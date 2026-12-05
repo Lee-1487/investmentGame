@@ -356,7 +356,7 @@ namespace BlackWhale.UI.View
                 });
                 card.Leverage.name = "Leverage_" + id;
                 card.LeverageText = card.Leverage.GetComponentInChildren<Text>();
-                UiKit.Place((RectTransform)card.Leverage.transform, Vector2.one, Vector2.one, new Vector2(-138, -5), new Vector2(78, 22)); // 확대 버튼·매수/매도 표시 왼쪽
+                UiKit.Place((RectTransform)card.Leverage.transform, Vector2.one, Vector2.one, new Vector2(-138, -5), new Vector2(88, 22)); // 확대 버튼·매수/매도 표시 왼쪽
                 card.Leverage.gameObject.SetActive(false);
             }
             var controls = UiKit.Rect(parent, "LiveOrders_" + id);
@@ -365,32 +365,58 @@ namespace BlackWhale.UI.View
             card.Position = UiKit.Label(controls, "", 12, Palette.Text, TextAnchor.MiddleCenter);
             UiKit.Anchor(card.Position.rectTransform, .12f, .5f, .88f, 1, 1, 1);
             card.Actions = new Button[6];
-            string[] labels = { "모두 매수", "매수", "매도", "모두 매도", "−", "+" };
+            string[] labels = { "모두 매수", "매수", "청산", "모두 청산", "−", "+" };
             for (int i = 0; i < labels.Length; i++)
             {
                 int action = i;
                 var button = UiKit.Button(controls, labels[i], 12, Palette.AccentSoft, Palette.Accent, () =>
                 {
                     var h = Portfolio.holdings.First(v => v.companyId == id);
-                    int max = h.activeShares + Portfolio.AvailableToBuy(State.shareMarket.First(c => c.companyId == id));
+                    var market = State.shareMarket.First(c => c.companyId == id);
+                    int active = h.activeShares;
+                    bool shortMode = StockRules.CanShort(Portfolio.augments, id);
+                    int freeBuy = Portfolio.AvailableToBuy(market);
+                    int freeShort = Portfolio.AvailableToShort(market);
+                    int maxQty = shortMode
+                        ? Math.Max(-active, -active + freeShort)
+                        : Math.Max(active, active + freeBuy);
                     if (action >= 4) {
-                        card.Quantity = Mathf.Clamp(card.Quantity + (action == 4 ? -1 : 1), 1, Math.Max(1, max));
+                        card.Quantity = Mathf.Clamp(card.Quantity + (action == 4 ? -1 : 1), 1, Math.Max(1, maxQty));
                         RefreshCards(); return;
                     }
-                    int target = action == 0 ? max : action == 1 ? h.activeShares + card.Quantity :
-                        action == 2 ? h.activeShares - card.Quantity : 0;
-                    card.LiveTradeDirection = action == 0 || action == 1 ? 1 : -1;
+                    int target;
+                    if (shortMode)
+                    {
+                        // 하락장 탐색기(하락 전용): 왼쪽(0,1)=매도 진입(-N), 오른쪽(2,3)=청산(0으로 복귀)
+                        if (action == 0) target = active - freeShort;
+                        else if (action == 1) target = active - card.Quantity;
+                        else if (action == 2) target = Math.Min(0, active + card.Quantity);
+                        else target = 0;
+                    }
+                    else
+                    {
+                        // 일반 증강: 왼쪽(0,1)=매수 진입(+N), 오른쪽(2,3)=청산(0으로 복귀)
+                        if (action == 0) target = active + freeBuy;
+                        else if (action == 1) target = active + card.Quantity;
+                        else if (action == 2) target = Math.Max(0, active - card.Quantity);
+                        else target = 0;
+                    }
+                    card.LiveTradeDirection = target > active ? 1 : target < active ? -1 : card.LiveTradeDirection;
                     RefreshCards(false);
                     controller.SetStockPosition(id, target);
                 });
                 button.name = "LiveOrder_" + id + "_" + i;
                 card.Actions[i] = button;
                 float x = i == 4 ? 0 : i == 5 ? .88f : i * .25f;
-                UiKit.Anchor((RectTransform)button.transform, x, i < 4 ? 0 : .5f, x + (i < 4 ? .25f : .12f), i < 4 ? .5f : 1, 1, 1);
+                var brt = (RectTransform)button.transform;
+                UiKit.Anchor(brt, x, i < 4 ? 0 : .5f, x + (i < 4 ? .25f : .12f), i < 4 ? .5f : 1, 2, 1);
+                // 진입 그룹(0,1)과 청산 그룹(2,3) 사이에 미세 여백을 두어 실수 클릭 방지
+                if (i == 1) brt.offsetMax = new Vector2(-4f, brt.offsetMax.y);
+                else if (i == 2) brt.offsetMin = new Vector2(4f, brt.offsetMin.y);
             }
         }
 
-        /// <summary>[실험] 풀베팅 버튼: 쓸 수 있으면 "레버리지", 건 기업이면 현재 누적 수익률·청산 표시, 그 외에는 숨김.</summary>
+        /// <summary>[실험] 풀베팅 버튼: 쓸 수 있으면 "레버리지 ×4", 건 기업이면 현재 누적 수익률·청산 표시, 그 외에는 숨김.</summary>
         private bool RefreshLeverage(Card card, string id)
         {
             if (card.Leverage == null) return false;
@@ -400,7 +426,10 @@ namespace BlackWhale.UI.View
             card.Leverage.gameObject.SetActive(show);
             if (!show) return false;
             card.Leverage.interactable = usable;
-            card.LeverageText.text = label != "" ? label : Time.unscaledTime <= card.LeverageArmedUntil ? "한 번 더 ×2" : "레버리지 ×2";
+            int remain = LeverageRules.RemainingUses(Portfolio);
+            card.LeverageText.text = label != "" ? label : Time.unscaledTime <= card.LeverageArmedUntil
+                ? "한 번 더 ×" + LeverageRules.Multiplier
+                : "레버리지 ×" + LeverageRules.Multiplier + " (" + remain + ")";
             card.LeverageText.color = label == "" ? Palette.MaroonText : Portfolio.leverageLiquidated ? Palette.DisabledText : Palette.ForBps(Portfolio.leverageReturnBps);
             return true;
         }
@@ -426,23 +455,48 @@ namespace BlackWhale.UI.View
                 string id = pair.Key; var card = pair.Value;
                 var company = State.shareMarket?.FirstOrDefault(c => c.companyId == id);
                 var owners = company?.owners ?? Array.Empty<ShareOwner>();
-                int used = owners.Sum(o => o.shares + o.reserved), total = company?.totalShares ?? (id == "BANK" ? StockRules.BankSupply : StockRules.Supply);
+                int used = owners.Sum(o => Math.Abs(o.shares) + o.reserved), total = company?.totalShares ?? (id == "BANK" ? StockRules.BankSupply : StockRules.Supply);
                 string tag = id == "BANK" ? "" : used >= total ? "  <color=#F2E6CC><b>매진</b></color>" : total - used <= 4 ? "  <color=#F2E6CC>품절 임박</color>" : "";
                 card.Heading.text = "<b>" + id + "</b> · " + used + "/" + total + "주" + tag;
                 // 진입·청산 단계: 내가 보유한(매매 가능한) 기업 강조, 미보유는 흐리게
                 bool investing = State.phase == Protocol.Investment && !controller.Store.OrderLocked;
-                int mine = Portfolio?.holdings?.Where(h => h.companyId == id).Sum(h => h.shares) ?? 0;
+                int mine = Portfolio?.holdings?.Where(h => h.companyId == id).Sum(h => Math.Abs(h.shares)) ?? 0;
                 int availableToBuy = Portfolio.AvailableToBuy(company);
-                bool tradable = investing && (mine > 0 || availableToBuy > 0);
+                int availableToShort = Portfolio.AvailableToShort(company);
+                bool canShort = StockRules.CanShort(Portfolio.augments, id);
+                bool tradable = investing && (mine > 0 || availableToBuy > 0 || availableToShort > 0);
                 if (card.Actions != null) {
                     int active = Portfolio.holdings.First(h => h.companyId == id).activeShares;
+                    int absActive = Math.Abs(active);
                     int free = availableToBuy;
-                    int limit = active + free;
+                    bool shortMode = canShort;
+                    int limit = shortMode
+                        ? Math.Max(absActive, absActive + availableToShort)
+                        : Math.Max(active, active + free);
                     card.Quantity = Mathf.Clamp(card.Quantity, 1, Math.Max(1, limit));
-                    card.Position.text = "보유 " + active + " · 매수 가능 " + free + " · 주문 " + card.Quantity + "주";
+                    card.Position.text = shortMode
+                        ? "<color=#FF6B6B>매도 " + absActive + "주</color> · 매도 가능 " + availableToShort + " · 주문 " + card.Quantity + "주"
+                        : "보유 " + active + " · 매수 가능 " + free + " · 주문 " + card.Quantity + "주";
                     bool enabled = tradable && !State.paused && !controller.Store.HasPending(StockRules.Position);
-                    bool[] available = { free > 0, free >= card.Quantity, active >= card.Quantity, active > 0, card.Quantity > 1, card.Quantity < limit };
-                    for (int i = 0; i < available.Length; i++) card.Actions[i].interactable = enabled && available[i];
+                    bool[] available = shortMode
+                        ? new[] { availableToShort > 0, availableToShort >= card.Quantity, absActive >= card.Quantity, absActive > 0, card.Quantity > 1, card.Quantity < limit }
+                        : new[] { free > 0, free >= card.Quantity, active >= card.Quantity, active > 0, card.Quantity > 1, card.Quantity < limit };
+                    string[] btnLabels = shortMode
+                        ? new[] { "모두 매도", "매도", "청산", "모두 청산" }
+                        : new[] { "모두 매수", "매수", "청산", "모두 청산" };
+                    // 코인 거래소 스타일 3D 입체 색상: 일반(매수 초록 · 청산 빨강) ↔ 하락장 탐색기(매도 빨강 · 청산 초록)
+                    Color greenFace = new Color32(0x1A, 0xB3, 0x6E, 0xFF), greenHover = new Color32(0x24, 0xC9, 0x7E, 0xFF),
+                          greenDis = new Color32(0x24, 0x47, 0x37, 0xFF), greenDisText = new Color32(0x84, 0xB3, 0x9B, 0xFF);
+                    Color redFace = new Color32(0xE5, 0x45, 0x52, 0xFF), redHover = new Color32(0xF2, 0x5C, 0x68, 0xFF),
+                          redDis = new Color32(0x4E, 0x26, 0x2C, 0xFF), redDisText = new Color32(0xC4, 0x8D, 0x94, 0xFF);
+                    for (int i = 0; i < 4; i++) {
+                        bool left = i < 2;
+                        bool green = shortMode ? !left : left;
+                        if (green) UiKit.SetTradeButton(card.Actions[i], btnLabels[i], enabled && available[i], greenFace, greenHover, greenDis, greenDisText);
+                        else UiKit.SetTradeButton(card.Actions[i], btnLabels[i], enabled && available[i], redFace, redHover, redDis, redDisText);
+                    }
+                    card.Actions[4].interactable = enabled && available[4];
+                    card.Actions[5].interactable = enabled && available[5];
                 }
                 // 매매 가능: 네모 테두리·보유 주 네모 배지 대신 카드 왼쪽 위 흰 점만(보유 수는 아래 '보유 N' 줄에 있음)
                 int draft = card.InitialShares;
@@ -458,7 +512,9 @@ namespace BlackWhale.UI.View
                 if (card.TradeMarker != null)
                 {
                     card.TradeMarker.gameObject.SetActive(changed);
-                    card.TradeMarker.text = buy ? "▲ 매수" : "▼ 매도";
+                    card.TradeMarker.text = canShort
+                        ? (buy ? "▲ 청산" : "▼ 매도")
+                        : (buy ? "▲ 매수" : "▼ 청산");
                     card.TradeMarker.color = tradeColor;
                 }
                 card.MineBadge.gameObject.SetActive(false);
@@ -466,8 +522,8 @@ namespace BlackWhale.UI.View
                 card.Shade.gameObject.SetActive(false);
                 card.Heading.rectTransform.offsetMin = new Vector2(tradable ? 22 : 10, card.Heading.rectTransform.offsetMin.y);
                 bool leverageShown = RefreshLeverage(card, id);
-                card.Heading.rectTransform.offsetMax = new Vector2(leverageShown ? -220 : -70, card.Heading.rectTransform.offsetMax.y);
-                card.Owners.text = string.Join("  ", owners.Select(o => "<color=#" + ColorUtility.ToHtmlStringRGB(Palette.Player(o.playerId)) + ">" + LiveScreenModels.Name(State, o.playerId) + " ■" + (o.shares + o.reserved) + "</color>"));
+                card.Heading.rectTransform.offsetMax = new Vector2(leverageShown ? -232 : -70, card.Heading.rectTransform.offsetMax.y);
+                card.Owners.text = string.Join("  ", owners.Select(o => "<color=#" + ColorUtility.ToHtmlStringRGB(Palette.Player(o.playerId)) + ">" + LiveScreenModels.Name(State, o.playerId) + " " + (o.shares < 0 ? "▼" + (-o.shares) : "■" + (o.shares + o.reserved)) + "</color>"));
                 if (State.phase == Protocol.Investment && id != "BANK")
                     card.Owners.text = "잔여 " + Math.Max(0, total - used) + "/" + total + "주  ·  " + card.Owners.text;
                 var visible = controller.Store.View?.companies?.FirstOrDefault(c => c.companyId == id);
@@ -487,9 +543,9 @@ namespace BlackWhale.UI.View
                 if (card.BankUnits != null) RefreshBank(card);
                 if (card.Units == null) continue;
                 var colors = owners.Where(o => o.playerId != Me).OrderBy(o => o.playerId)
-                    .SelectMany(o => Enumerable.Repeat(Palette.Player(o.playerId), Math.Max(0, o.shares + o.reserved))).ToList();
+                    .SelectMany(o => Enumerable.Repeat(Palette.Player(o.playerId), Math.Max(0, Math.Abs(o.shares) + o.reserved))).ToList();
                 int other = Math.Min(20, colors.Count);
-                int ownUnits = card.Slider != null ? targets[id] : owners.Where(o => o.playerId == Me).Sum(o => o.shares + o.reserved);
+                int ownUnits = card.Slider != null ? targets[id] : owners.Where(o => o.playerId == Me).Sum(o => Math.Abs(o.shares) + o.reserved);
                 colors.AddRange(Enumerable.Repeat(Palette.Player(Me), Math.Max(0, ownUnits)));
                 Color empty = new Color32(0x40, 0x35, 0x27, 0xFF);
                 bool first = card.LastColors == null;

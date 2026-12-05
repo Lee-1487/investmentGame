@@ -67,7 +67,8 @@ namespace BlackWhale.UI.State
         private static PortfolioHolding CopyHolding(PortfolioHolding s)
             => s == null ? null : new PortfolioHolding { companyId = s.companyId, shares = s.shares, activeShares = s.activeShares,
                 consecutiveTurns = s.consecutiveTurns, buyDays = s.buyDays, heldDays = s.heldDays,
-                steadyBuyReady = s.steadyBuyReady, holdToEndReady = s.holdToEndReady, estimatedAugmentBonus = s.estimatedAugmentBonus };
+                steadyBuyReady = s.steadyBuyReady, holdToEndReady = s.holdToEndReady, majorShareholderReady = s.majorShareholderReady,
+                estimatedAugmentBonus = s.estimatedAugmentBonus };
 
         public static PublicState Copy(PublicState s)
             => s == null ? null : new PublicState
@@ -153,10 +154,10 @@ namespace BlackWhale.UI.State
             capacity = s.capacity, usedSlots = s.usedSlots, informationDiscount = s.informationDiscount, draftSharesRemaining = s.draftSharesRemaining,
             augmentChosen = s.augmentChosen, priorityUsed = s.priorityUsed, concentrationCompany = s.concentrationCompany,
             realizedAugmentBonus = s.realizedAugmentBonus,
-            leverageTurn = s.leverageTurn, leverageStartDay = s.leverageStartDay, leverageReturnBps = s.leverageReturnBps,
+            leverageTurn = s.leverageTurn, leverageUses = s.leverageUses, leverageStartDay = s.leverageStartDay, leverageReturnBps = s.leverageReturnBps,
             leverageCompany = DrawRules.NullIfEmpty(s.leverageCompany), leverageLiquidated = s.leverageLiquidated,
             augments = (string[])s.augments?.Clone(), candidates = (string[])s.candidates?.Clone(),
-            candidateRerolled = (bool[])s.candidateRerolled?.Clone(), downturnEntries = s.downturnEntries,
+            candidateRerolled = (bool[])s.candidateRerolled?.Clone(), downturnEntries = s.downturnEntries, diversifyDays = s.diversifyDays,
             holdings = s.holdings?.Select(CopyHolding).ToArray(),
             insights = s.insights?.Select(v => new StockInsight { companyId = v.companyId, message = v.message, probabilityBps = v.probabilityBps }).ToArray() };
     }

@@ -245,7 +245,7 @@ namespace BlackWhale.UI.View
             long delta = 0;
             foreach (var h in v.portfolio.holdings)
             {
-                if (h == null || h.activeShares <= 0 || h.companyId == "BANK") continue;
+                if (h == null || h.activeShares == 0 || h.companyId == "BANK") continue;
                 var visible = v.companies?.FirstOrDefault(c => c.companyId == h.companyId);
                 if (visible == null) continue;
                 var bars = DailyBarModel.Build(visible);
@@ -616,14 +616,15 @@ namespace BlackWhale.UI.View
             if (s.phase != Protocol.Investment) return;
             var p = Store.View?.portfolio;
             string message = null;
+            int liqPct = -LeverageRules.LiquidationBps / 100;
             if (s.liquidationCount > _lastLiquidationCount)
                 message = p != null && p.leverageTurn == s.turn && p.leverageLiquidated && !s.swapTurn
-                    ? Palette.BadText("<b>강제 청산!</b>") + " 내 레버리지가 -30%에 닿아 " + p.leverageCompany + " 주식이 모두 팔렸습니다."
-                    : Palette.BadText("<b>누군가의 레버리지가 강제 청산되었다!</b>");
+                    ? Palette.BadText("<b>강제 종료!</b>") + " 내 레버리지가 -" + liqPct + "%에 닿아 " + p.leverageCompany + " 투자가 강제 종료되었습니다."
+                    : Palette.BadText("<b>누군가의 레버리지 투자가 강제 종료되었다!</b>");
             else if (s.leverageCount > _lastLeverageCount)
                 message = !s.swapTurn && MineJustLevered(s, p)
-                    ? "<color=#FF6B6B><b>레버리지 ×2</b></color>를 걸었습니다. 누적 -30%가 되면 강제 청산됩니다."
-                    : "<color=#FF6B6B><b>누군가 레버리지를 걸었다!</b></color> 이번 턴 누군가의 수익과 손실이 2배가 됩니다.";
+                    ? "<color=#FF6B6B><b>레버리지 ×" + LeverageRules.Multiplier + "</b></color>를 걸었습니다. 누적 -" + liqPct + "%가 되면 투자가 강제 종료됩니다."
+                    : "<color=#FF6B6B><b>누군가 레버리지를 걸었다!</b></color> 이번 턴 누군가의 수익과 손실이 " + LeverageRules.Multiplier + "배가 됩니다.";
             _lastLeverageCount = s.leverageCount; _lastLiquidationCount = s.liquidationCount;
             if (message == null) return;
             _leverageAlert = message; _leverageAlertDays = 1;
@@ -987,10 +988,10 @@ namespace BlackWhale.UI.View
         private void RefreshAugmentList(PortfolioState portfolio)
         {
             string[] augments = portfolio?.augments ?? new string[0];
-            string key = string.Join(",", augments) + "|" + (portfolio?.processedDay ?? 0) + "|" + (portfolio?.downturnEntries ?? 0)
-                + "|" + (portfolio?.leverageTurn ?? 0) + ":" + portfolio?.leverageCompany + ":" + (portfolio?.leverageLiquidated ?? false)
+            string key = string.Join(",", augments) + "|" + (portfolio?.processedDay ?? 0) + "|" + (portfolio?.downturnEntries ?? 0) + "|" + (portfolio?.diversifyDays ?? 0)
+                + "|" + (portfolio?.leverageTurn ?? 0) + ":" + (portfolio?.leverageUses ?? 0) + ":" + portfolio?.leverageCompany + ":" + (portfolio?.leverageLiquidated ?? false)
                 + "|" + string.Join(";", (portfolio?.holdings ?? new PortfolioHolding[0]).Select(h =>
-                h.companyId + ":" + h.shares + ":" + h.buyDays + ":" + h.heldDays + ":" + h.steadyBuyReady + ":" + h.holdToEndReady + ":" + h.estimatedAugmentBonus));
+                h.companyId + ":" + h.shares + ":" + h.activeShares + ":" + h.buyDays + ":" + h.heldDays + ":" + h.steadyBuyReady + ":" + h.holdToEndReady + ":" + h.majorShareholderReady + ":" + h.estimatedAugmentBonus));
             if (key == _augmentKey) return;
             _augmentKey = key; UiKit.Clear(_augmentList);
             const float rowHeight = 144f;
@@ -1006,7 +1007,7 @@ namespace BlackWhale.UI.View
         private void BuildAugmentProgressRow(RectTransform row, string id, PortfolioState portfolio)
         {
             var holdings = portfolio?.holdings ?? new PortfolioHolding[0];
-            var active = holdings.Where(h => h.shares > 0).ToArray();
+            var active = holdings.Where(h => h.companyId != "BANK" && h.shares > 0).ToArray();
             var augmentName = UiKit.Label(row, StockRules.Category(id) + "\n" + StockRules.Name(id), 10, Palette.Text, TextAnchor.MiddleLeft, FontStyle.Bold);
             UiKit.Place(augmentName.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, -2), new Vector2(130, 32));
 
@@ -1025,24 +1026,47 @@ namespace BlackWhale.UI.View
                         ? (Mathf.Clamp01(h.buyDays / 2f) + Mathf.Clamp01(h.heldDays / 12f)) * .5f
                         : id == "LONG_TERM"
                             ? Mathf.Clamp01(h.heldDays / 10f)
-                            : Mathf.Clamp01(h.heldDays / 25f);
+                            : Mathf.Clamp01(h.heldDays / 20f);
                     bool ready = id == "STEADY_BUY" ? h.steadyBuyReady : id == "LONG_TERM" ? h.heldDays >= 10 : h.holdToEndReady;
                     string detail = id == "STEADY_BUY"
                         ? "매수 " + Math.Min(2, h.buyDays) + "/2\n보유 " + Math.Min(12, h.heldDays) + "/12" + (ready ? " · 3배 ✓" : "")
                         : id == "LONG_TERM"
-                            ? "보유 " + Math.Min(10, h.heldDays) + "/10일" + (ready ? "\n양수 3배 ✓" : "\n10일 시 3배")
-                            : "보유 " + Math.Min(25, h.heldDays) + "/25" + (ready ? "\n5배 조건 ✓" : "\n1턴 끝까지 보유");
+                            ? "보유 " + Math.Min(10, h.heldDays) + "/10일" + (ready ? "\n수익 2배 ✓" : "\n10일 시 2배")
+                            : "보유 " + Math.Min(20, h.heldDays) + "/20" + (ready ? "\n4배 조건 ✓" : "\n마지막 날까지 보유");
                     BuildSingleGaugeRow(row, "CompanyProgress_" + h.companyId, progress, ready, "<b>" + h.companyId + "</b>\n<size=8>" + detail + "</size>", i);
+                }
+                return;
+            }
+
+            if (id == "MAJOR_SHAREHOLDER")
+            {
+                var top = holdings.Where(h => h.companyId != "BANK" && (h.shares > 0 || h.majorShareholderReady))
+                    .OrderByDescending(h => h.shares).ThenBy(h => h.companyId).Take(2).ToArray();
+                if (top.Length == 0)
+                {
+                    BuildSingleGaugeRow(row, "ConditionProgress", 0f, false, "<b>최대 15주 보유</b>\n<size=8>11주+ 시 수익 2.5배</size>", 0);
+                    return;
+                }
+                for (int i = 0; i < top.Length; i++)
+                {
+                    var h = top[i];
+                    bool ready = h.majorShareholderReady || h.shares >= 11;
+                    BuildSingleGaugeRow(row, "CompanyProgress_" + h.companyId, Mathf.Clamp01(h.shares / 11f), ready,
+                        "<b>" + h.companyId + " " + h.shares + "/15주</b>\n<size=8>" + (ready ? "수익 2.5배 ✓" : "11주+ 시 2.5배") + "</size>", i);
                 }
                 return;
             }
 
             if (id == "DIVERSIFY")
             {
-                int count = holdings.Count(h => h.shares >= 3);
-                bool ready = count >= 3;
-                BuildSingleGaugeRow(row, "ConditionProgress", Mathf.Clamp01(count / 3f), ready,
-                    "<b>3주+ 기업 " + Math.Min(3, count) + "/3</b>\n<size=8>" + (ready ? "손실 20% 완화 ✓" : "3개 이상 보유 시") + "</size>", 0);
+                int count = holdings.Count(h => h.companyId != "BANK" && Math.Abs(h.shares) >= StockRules.DiversifyMinShares);
+                int days = portfolio?.diversifyDays ?? 0;
+                bool ready = days >= StockRules.DiversifyTargetDays;
+                float prog = Mathf.Clamp01((float)days / StockRules.DiversifyTargetDays);
+                string label = ready
+                    ? "<b>3기업(3주+) " + Math.Min(StockRules.DiversifyTargetDays, days) + "/" + StockRules.DiversifyTargetDays + "일</b>\n<size=8>수익1.5배 · 손실-40% ✓</size>"
+                    : "<b>3기업(3주+) " + days + "/" + StockRules.DiversifyTargetDays + "일</b>\n<size=8>충족 " + Math.Min(3, count) + "/3기업 · 손실-40%</size>";
+                BuildSingleGaugeRow(row, "ConditionProgress", prog, ready, label, 0);
                 return;
             }
 
@@ -1068,35 +1092,41 @@ namespace BlackWhale.UI.View
             if (id == "HIDDEN_LOSS_CONTROL")
             {
                 int day = portfolio?.processedDay ?? 0;
-                bool hasNonBank = holdings.Any(h => h.companyId != "BANK" && (h.shares > 0 || h.estimatedAugmentBonus != 0));
+                bool hasNonBank = holdings.Any(h => h.companyId != "BANK" && (h.shares != 0 || h.estimatedAugmentBonus != 0));
                 bool activeNow = day >= 26 && hasNonBank;
                 float prog = day >= 26 ? 1f : Mathf.Clamp01(day / 26f);
                 string text = day >= 26
-                    ? (hasNonBank ? "<b>HIDDEN 구간</b>\n<size=8>손실20·수익50 ✓</size>" : "<b>HIDDEN 구간</b>\n<size=8>비은행 미보유</size>")
-                    : "<b>26일차 대기</b>\n<size=8>진행 " + day + "/26일</size>";
+                    ? (hasNonBank ? "<b>HIDDEN 구간</b>\n<size=8>손실0.5·수익2배 ✓</size>" : "<b>HIDDEN 구간</b>\n<size=8>비은행 미보유</size>")
+                    : "<b>26일차 대기</b>\n<size=8>26~30일 합산 0.5/2배</size>";
                 BuildSingleGaugeRow(row, "ConditionProgress", prog, activeNow, text, 0);
                 return;
             }
 
             if (id == "DOWNTURN_EXPLORER")
             {
-                int entries = Math.Min(3, portfolio?.downturnEntries ?? 0);
-                bool completed = entries >= 3;
-                BuildSingleGaugeRow(row, "ConditionProgress", entries / 3f, completed,
-                    "<b>하락 진입 " + entries + "/3</b>\n<size=8>" + (completed ? "3회 수익 전환 완료 ✓" : "3회 도달 시 수익 전환") + "</size>", 0);
+                var shorts = holdings.Where(h => h.companyId != "BANK" && h.activeShares < 0).ToArray();
+                int totalShort = shorts.Sum(h => -h.activeShares);
+                bool activeShort = totalShort > 0;
+                string names = activeShort ? string.Join(",", shorts.Select(h => h.companyId + " " + (-h.activeShares) + "주")) : "";
+                BuildSingleGaugeRow(row, "ConditionProgress", activeShort ? 1f : 0f, activeShort,
+                    activeShort
+                        ? "<b>매도 " + totalShort + "주 ✓</b>\n<size=8>" + names + "</size>"
+                        : "<b>하락 매도 대기</b>\n<size=8>매도 진입 · 하락 시 수익</size>", 0);
                 return;
             }
 
             if (id == LeverageRules.Id)
             {
-                bool used = (portfolio?.leverageTurn ?? 0) > 0;
+                int uses = portfolio?.leverageUses ?? 0;
+                int remain = LeverageRules.RemainingUses(portfolio);
+                bool activeThisTurn = !string.IsNullOrEmpty(portfolio?.leverageCompany);
                 bool liquidated = portfolio?.leverageLiquidated == true;
-                string text = !used
-                    ? "<b>사용 대기</b>\n<size=8>게임당 1회 2배</size>"
-                    : liquidated
-                        ? "<b>" + portfolio.leverageCompany + "</b>\n<size=8>누적 -30% 강제 청산</size>"
-                        : "<b>" + portfolio.leverageCompany + "</b>\n<size=8>레버리지 2배 ✓</size>";
-                BuildSingleGaugeRow(row, "ConditionProgress", used ? 1f : 0f, used && !liquidated, text, 0);
+                string text = activeThisTurn
+                    ? (liquidated
+                        ? "<b>" + portfolio.leverageCompany + " 종료</b>\n<size=8>-60% 강제 종료 · 남은 " + remain + "/" + LeverageRules.MaxUses + "</size>"
+                        : "<b>" + portfolio.leverageCompany + " ×" + LeverageRules.Multiplier + " ✓</b>\n<size=8>남은 횟수 " + remain + "/" + LeverageRules.MaxUses + "</size>")
+                    : "<b>남은 " + remain + "/" + LeverageRules.MaxUses + "회</b>\n<size=8>×" + LeverageRules.Multiplier + "배 · -60% 종료</size>";
+                BuildSingleGaugeRow(row, "ConditionProgress", Mathf.Clamp01((float)uses / LeverageRules.MaxUses), activeThisTurn && !liquidated, text, 0);
                 return;
             }
 
@@ -1143,7 +1173,7 @@ namespace BlackWhale.UI.View
             {
                 var rows = active.OrderByDescending(v => v.shares).ThenBy(v => v.companyId).Take(2).ToArray();
                 if (rows.Length == 0) return "아직 보유 전";
-                return string.Join("\n", rows.Select(h => h.companyId + "\n보유일 " + Math.Min(25, h.heldDays) + "/25" + (h.holdToEndReady ? " ✓" : " · 1턴 끝까지 보유 필요")));
+                return string.Join("\n", rows.Select(h => h.companyId + "\n보유일 " + Math.Min(20, h.heldDays) + "/20" + (h.holdToEndReady ? " ✓" : " · 1턴 끝까지 보유 필요")));
             }
             if (id == "LONG_TERM")
             {
@@ -1151,10 +1181,21 @@ namespace BlackWhale.UI.View
                 if (rows.Length == 0) return "아직 보유 전";
                 return string.Join("\n", rows.Select(h => h.companyId + "\n보유일 " + Math.Min(10, h.heldDays) + "/10" + (h.heldDays >= 10 ? " ✓" : "")));
             }
+            if (id == "MAJOR_SHAREHOLDER")
+            {
+                int maxShares = all.Where(h => h.companyId != "BANK").Select(h => h.shares).DefaultIfEmpty(0).Max();
+                bool ready = all.Any(h => h.companyId != "BANK" && (h.majorShareholderReady || h.shares >= 11));
+                return "최대 " + maxShares + "/15주" + (ready ? " · 수익 2.5배 ✓" : " · 11주+ 시 2.5배");
+            }
             if (id == "DIVERSIFY")
             {
-                int count = all.Count(h => h.shares >= 3);
-                return "3주+ 기업 " + Math.Min(3, count) + "/3" + (count >= 3 ? " ✓" : "");
+                int count = all.Count(h => h.companyId != "BANK" && Math.Abs(h.shares) >= StockRules.DiversifyMinShares);
+                return "3주+ 보유 " + count + "/3기업 · 손실 -40%" + (count >= StockRules.DiversifyMinCompanies ? " · 8일 시 1.5배" : "");
+            }
+            if (id == "DOWNTURN_EXPLORER")
+            {
+                var shorts = all.Where(h => h.companyId != "BANK" && h.activeShares < 0).ToArray();
+                return shorts.Length == 0 ? "하락 매도 대기 (매도 진입 → 청산)" : "매도 보유: " + string.Join(", ", shorts.Select(h => h.companyId + " " + (-h.activeShares) + "주"));
             }
             if (id == "BIO_RESEARCH" || id == "SPACE_PIONEER")
             {
@@ -1515,7 +1556,7 @@ namespace BlackWhale.UI.View
     {
         private readonly int _index;
         private readonly Image _frame, _border, _inner, _icon, _iconFrame;
-        public static readonly Color MineFrame = new Color32(0xFF, 0x3B, 0x3B, 0xFF); // 내 칸 = 빨간 테두리
+        public static readonly Color MineFrame = new Color32(0xF2, 0xC9, 0x4C, 0xFF); // 내 칸 = 골드 강조 테두리
         private readonly Text _text, _assets, _rank, _rankDelta;
         private readonly RectTransform _rt;
         private RankRow _row;
@@ -1586,7 +1627,7 @@ namespace BlackWhale.UI.View
             if (fromIndex >= 0 && fromIndex != _index)
             {
                 bool up = fromIndex > _index;
-                _delta = up ? " <color=#FF4D4F>▲" + (fromIndex - _index) + "</color>" : " <color=#3D8BFF>▼" + (_index - fromIndex) + "</color>";
+                _delta = up ? " <color=#22C55E>▲" + (fromIndex - _index) + "</color>" : " <color=#EF4444>▼" + (_index - fromIndex) + "</color>";
                 if (up) _rt.SetAsLastSibling(); // 올라오는 칸이 위에 보이게
                 UiAnim.Slide(_rt, PositionOf(fromIndex), PositionOf(_index), UiAnim.SlideSeconds, delay);
                 if (up) {
