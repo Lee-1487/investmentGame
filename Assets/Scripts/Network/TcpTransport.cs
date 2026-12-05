@@ -53,11 +53,18 @@ namespace BlackWhale.Network
         private readonly ConcurrentQueue<string> outgoing = new ConcurrentQueue<string>();
         private readonly SemaphoreSlim signal = new SemaphoreSlim(0);
         private readonly CancellationTokenSource stop = new CancellationTokenSource();
-        private int pending, closed;
+        private int pending, closed, closeAfterDrain;
         internal Peer(TcpClient socket) { Socket = socket; Socket.NoDelay = true; _ = WriteLoop(); }
         internal void Send(string json)
         {
+            if (Volatile.Read(ref closed) != 0 || Volatile.Read(ref closeAfterDrain) != 0) return;
+            if (Interlocked.Increment(ref pending) > 512) { Dispose(); return; }
+            outgoing.Enqueue(json); signal.Release();
+        }
+        internal void SendAndClose(string json)
+        {
             if (Volatile.Read(ref closed) != 0) return;
+            if (Interlocked.Exchange(ref closeAfterDrain, 1) != 0) return;
             if (Interlocked.Increment(ref pending) > 512) { Dispose(); return; }
             outgoing.Enqueue(json); signal.Release();
         }
@@ -73,6 +80,7 @@ namespace BlackWhale.Network
                     {
                         Interlocked.Decrement(ref pending);
                         await WireFrame.Write(Socket.GetStream(), json, stop.Token).ConfigureAwait(false);
+                        if (Volatile.Read(ref closeAfterDrain) != 0 && outgoing.IsEmpty) break;
                     }
                 }
             }
@@ -186,6 +194,22 @@ namespace BlackWhale.Network
                 string connection = room.ConnectionForPlayer(delivery.PlayerId);
                 Peer peer;
                 if (connection != null && peers.TryGetValue(connection, out peer)) peer.Send(codec.EncodeServer(delivery.Message));
+            }
+        }
+        public bool KickLobbyPlayer(string playerId)
+        {
+            lock (ingress)
+            {
+                if (disposed) return false;
+                string connection;
+                if (!room.KickLobbyPlayer(playerId, out connection)) return false;
+                if (connection != null && peers.TryGetValue(connection, out Peer peer))
+                {
+                    peers.Remove(connection);
+                    peer.SendAndClose(codec.EncodeServer(new ServerMessage { type = "ROOM_ENDED", errorCode = ErrorCodes.Kicked }));
+                }
+                Flush();
+                return true;
             }
         }
         public bool SetPaused(bool paused)

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net.NetworkInformation;
@@ -51,7 +51,6 @@ namespace BlackWhale.UI.Dev
         private AugmentPracticeRound augmentPractice;
 
         // The story is shown before any room connection is created.
-        private const float PrologueCutSeconds = 2.6f;
         private static readonly string[] PrologueCaptions =
         {
             "세계 금융시장을 집어삼키던 거대 증권사, 블랙웨일(Black Whale).",
@@ -66,7 +65,6 @@ namespace BlackWhale.UI.Dev
         private Text prologueTitle, prologueCaption, prologueHint;
         private Sprite[] prologueSprites;
         private int prologueCut = -1;
-        private float prologueNextAt;
         private bool prologueFinished;
         // Default for future bots. Registered bots have independent profiles.
         public bool SetBotDifficulty(BotDifficulty difficulty)
@@ -127,6 +125,7 @@ namespace BlackWhale.UI.Dev
                 if (destroyed) return;
                 connectionPanel.gameObject.SetActive(showConnection); prologueRoot.gameObject.SetActive(showPrologue);
                 tutorialButton.gameObject.SetActive(true); tutorialButton.transform.SetAsLastSibling();
+                UiBgm.Play(showPrologue ? UiBgm.Track.Prologue : UiBgm.Track.Lobby);
             }));
         }
         private void TrackTutorial(GuidedTutorial replacement)
@@ -152,6 +151,7 @@ namespace BlackWhale.UI.Dev
             augmentPractice = AugmentPracticeRound.Start(canvasRoot, augmentId, () => {
                 augmentPractice = null;
                 if (destroyed) return;
+                UiBgm.Play(UiBgm.Track.Lobby);
                 if (augmentLab != null) { augmentLab.gameObject.SetActive(true); augmentLab.transform.SetAsLastSibling(); }
                 else OpenAugmentLab();
             });
@@ -231,6 +231,7 @@ namespace BlackWhale.UI.Dev
             prologueCaption.gameObject.SetActive(false);
             prologueHint.text = "클릭 또는 아무 키나 눌러 시작";
             prologueHint.gameObject.SetActive(true);
+            UiBgm.Play(UiBgm.Track.Prologue);
         }
 
         /// <summary>Advances one cut, or closes the story after cut six.</summary>
@@ -263,10 +264,6 @@ namespace BlackWhale.UI.Dev
                 ? "클릭 또는 아무 키나 눌러 방 만들기로 이동"
                 : "클릭 또는 아무 키나 눌러 다음 장면";
             prologueHint.gameObject.SetActive(true);
-            // 마지막 초대장은 충분히 읽을 수 있도록 자동 전환하지 않는다.
-            prologueNextAt = prologueCut == prologueSprites.Length - 1
-                ? float.PositiveInfinity
-                : Time.unscaledTime + PrologueCutSeconds;
         }
 
         /// <summary>Reveals the room-creation controls after the prologue.</summary>
@@ -276,6 +273,7 @@ namespace BlackWhale.UI.Dev
             prologueRoot.gameObject.SetActive(false);
             connectionPanel.gameObject.SetActive(true);
             connectionPanel.SetAsLastSibling();
+            UiBgm.Play(UiBgm.Track.Lobby);
         }
 
         private void BuildConnectionScreen()
@@ -392,6 +390,7 @@ namespace BlackWhale.UI.Dev
                 if (host && !active.IsHost) throw new InvalidOperationException("방장 입장에 실패했습니다. 다시 방을 만들어 주세요.");
                 lobby = new LobbyActions { FillBots = FillBots, RemoveBots = RemoveBots, Leave = Leave, Status = LobbyStatus(host),
                     SetBotProfile = (id, difficulty, personality) => session?.SetBotProfile(id, difficulty, personality) == true,
+                    KickPlayer = host ? (Func<string, bool>)KickPlayer : null,
                     SetDifficulty = value => Enum.TryParse(value.ToString(), out BotDifficulty selected) && SetBotDifficulty(selected),
                     SetPaused = active.SetGamePaused };
                 view = TabletView.Create(canvasRoot, controller, lobby);
@@ -406,6 +405,7 @@ namespace BlackWhale.UI.Dev
                     connectionPanel.gameObject.SetActive(true);
                     SetConnecting(false);
                     connectionStatus.text = ConnectionError(ex);
+                    UiBgm.Play(UiBgm.Track.Lobby);
                 }
             }
         }
@@ -482,6 +482,22 @@ namespace BlackWhale.UI.Dev
             }
         }
 
+        private bool KickPlayer(string playerId)
+        {
+            if (lobby == null || lobby.Busy || session?.IsHost != true || controller?.Store.Public?.phase != Protocol.Lobby) return false;
+            if (string.IsNullOrEmpty(playerId) || playerId == "P1") return false;
+            if (!session.KickLobbyPlayer(playerId)) return false;
+            var bot = bots.FirstOrDefault(b => b.Controller.LocalPlayerId == playerId);
+            if (bot != null)
+            {
+                bots.Remove(bot);
+                bot.Dispose();
+            }
+            session.Pump();
+            view?.Refresh();
+            return true;
+        }
+
         private void RemoveBots()
         {
             if (lobby == null || lobby.Busy || session?.IsHost != true || controller.Store.Public?.phase != Protocol.Lobby) return;
@@ -507,15 +523,15 @@ namespace BlackWhale.UI.Dev
                 tutorialButton.transform.SetAsLastSibling();
                 augmentLabButton?.transform.SetAsLastSibling();
             }
-            // After the title click, cuts advance automatically. Clicking still
-            // advances immediately so the player controls the reading pace.
-            // Mouse clicks are handled by ClickRelay; keyboard input is handled here.
+            // Cuts advance only on explicit user input (mouse click via ClickRelay or any keyboard key here).
             if (!prologueFinished && prologueRoot.gameObject.activeSelf && Keyboard.current?.anyKey.wasPressedThisFrame == true)
                 AdvancePrologue();
-            if (!prologueFinished && prologueCut >= 0 && prologueCut < prologueSprites.Length - 1
-                && Time.unscaledTime >= prologueNextAt)
-                AdvancePrologue();
 
+            if (controller != null && controller.Store.EndReason == ErrorCodes.Kicked)
+            {
+                LeaveWithMessage(ErrorMessages.ToKorean(ErrorCodes.Kicked));
+                return;
+            }
             foreach (var bot in bots)
             {
                 bot.Client.Pump();
@@ -523,13 +539,16 @@ namespace BlackWhale.UI.Dev
             }
         }
 
-        private void Leave()
+        private void Leave() => LeaveWithMessage("방에서 나왔습니다. 새 방을 만들거나 다시 참가할 수 있습니다.");
+
+        private void LeaveWithMessage(string message)
         {
             Teardown();
             if (destroyed) return;
             connectionPanel.gameObject.SetActive(true);
             SetConnecting(false);
-            connectionStatus.text = "방에서 나왔습니다. 새 방을 만들거나 다시 참가할 수 있습니다.";
+            connectionStatus.text = message;
+            UiBgm.Play(UiBgm.Track.Lobby);
         }
 
         private void Teardown()

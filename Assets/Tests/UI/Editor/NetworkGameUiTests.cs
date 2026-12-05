@@ -153,10 +153,10 @@ namespace BlackWhale.UI.Tests
                         shrink.onClick.Invoke();
                         yield return new WaitForSecondsRealtime(.4f);
                         Assert.IsFalse(tutorial.IsRecovering);
-                        Assert.AreEqual(step, tutorial.Step, "shrinking does not count as pressing the quantity button");
-                        Assert.AreEqual("LiveOrder_AI_5", tutorial.Coach.Target.name);
+                        Assert.AreEqual(step, tutorial.Step, "shrinking does not count as pressing the buy button");
+                        Assert.AreEqual("LiveOrder_AI_1", tutorial.Coach.Target.name);
                     }
-                    if (step == 22)
+                    if (step == 21)
                     {
                         tutorial.GetComponentsInChildren<ClickRelay>().Single(c => c.name == "OwnJob").OnPointerClick(new PointerEventData(null));
                         yield return new WaitForSecondsRealtime(.3f);
@@ -171,9 +171,9 @@ namespace BlackWhale.UI.Tests
                     var target = tutorial.Coach.Target;
                     Assert.IsNotNull(target, "real target is present at lesson " + step);
                     var next = tutorial.GetComponentsInChildren<Button>().Single(b => b.name == "TutorialNext");
-                    if (step == 5 || step == 9 || step == 16 || step == 24)
+                    if (step == 5 || step == 9 || step == 15 || step == 23)
                     {
-                        if (step == 24) yield return new WaitForSecondsRealtime(5.2f);
+                        if (step == 23) yield return new WaitForSecondsRealtime(5.2f);
                         Canvas.ForceUpdateCanvases();
                         CapturePlanningScreen(canvas, "guided-tutorial-" + step);
                     }
@@ -185,7 +185,7 @@ namespace BlackWhale.UI.Tests
                         Assert.That(pixel.y, Is.InRange(-1f, Screen.height + 1f), "bubble remains vertically on screen at " + step);
                     }
                     if (next.interactable) next.onClick.Invoke();
-                    else if (step == 17 || step == 20)
+                    else if (step == 16 || step == 19)
                     {
                         float deadline = Time.realtimeSinceStartup + 20;
                         while (tutorial.Step == step && Time.realtimeSinceStartup < deadline) yield return null;
@@ -737,6 +737,9 @@ namespace BlackWhale.UI.Tests
                         Assert.AreEqual(1, controllers[0].Store.View.portfolio.processedDay);
                         controllers[0].SetStockPosition("AI", 0); host.Pump();
                         clock.Seconds += 58; host.Pump();
+                        Assert.AreEqual(30, controllers[0].Store.View.portfolio.processedDay);
+                        Assert.AreEqual(Protocol.Investment, host.Room.Snapshot().phase, "day 30 pauses before market reveal");
+                        clock.Seconds += StockRules.FinalDayPauseSeconds; host.Pump();
                         Assert.AreEqual(Protocol.Reveal, host.Room.Snapshot().phase);
                         Assert.AreEqual(0, market.GetPortfolio("P1").usedSlots);
                         foreach (var c in controllers) c.FinishPhase(); host.Pump();
@@ -809,20 +812,24 @@ namespace BlackWhale.UI.Tests
                 yield return null; Canvas.ForceUpdateCanvases();
                 var inventory = canvas.GetComponentsInChildren<RectTransform>().Single(r => r.name == "ShareInventory_AI");
                 Assert.IsTrue(canvas.GetComponentsInChildren<BarChartGraphic>().Where(c => c.name.StartsWith("TradeChart_") || c.name.StartsWith("Chart_"))
-                    .All(c => c.CurrentDay == 1), "all live charts start by highlighting day one");
+                    .All(c => !c.CurrentDay.HasValue), "no day is highlighted before day one reveals");
                 var units = inventory.GetComponentsInChildren<Image>().Where(i => i.name.StartsWith("ShareUnit_")).ToArray();
                 Assert.AreEqual(StockRules.Supply, units.Length);
                 Assert.AreEqual(10, units.Count(i => i.color == Palette.Player("P1")));
                 Assert.AreEqual(4, units.Count(i => i.color == Palette.Player("P2")));
                 Assert.IsNull(inventory.GetComponentInChildren<Slider>(), "live inventory is a display; order buttons control trading");
-                StringAssert.Contains("잔여 6/20주", canvas.GetComponentsInChildren<Text>().Single(t => t.name == "ShareOwners_AI").text);
+                Assert.IsFalse(canvas.GetComponentsInChildren<Text>().Any(t => t.name == "ShareOwners_AI"), "remaining shares and per-player share count text are removed");
+                Assert.AreNotEqual(BarChartGraphic.BandColor, BarChartGraphic.CurrentDayColor, "current day highlight uses a distinct color from reserved bands");
+                Assert.AreNotEqual(BarChartGraphic.BandEdgeColor, BarChartGraphic.CurrentDayEdgeColor, "current day outline uses a distinct color from reserved bands");
                 var chart = canvas.GetComponentsInChildren<RectTransform>().Single(r => r.name == "TradeChart_AI");
                 var controls = canvas.GetComponentsInChildren<RectTransform>().Single(r => r.name == "LiveOrders_AI");
+                Assert.AreEqual(4, controls.GetComponentsInChildren<Button>().Length, "only the four trade buttons remain");
+                Assert.IsFalse(controls.GetComponentsInChildren<Button>().Any(b => b.name == "LiveOrder_AI_4" || b.name == "LiveOrder_AI_5"), "plus and minus buttons are removed");
+                Assert.IsFalse(controls.GetComponentsInChildren<Text>().Any(t => t.text.Contains("매수 가능") || t.text.Contains("주문")), "position summary text is removed");
                 Assert.GreaterOrEqual(chart.offsetMin.y, inventory.offsetMax.y, "the chart leaves room for inventory");
                 Assert.Greater(inventory.offsetMin.y - 17, controls.offsetMax.y, "inventory marks clear the order buttons");
                 Assert.IsTrue(canvas.GetComponentsInChildren<Button>().Single(b => b.name == "LiveOrder_FOOD_0").interactable);
-                ClickPlanning(canvas, "LiveOrder_AI_5");
-                int[] actions = { 1, 0, 2, 3 }, targets = { 2, 10, 8, 0 };
+                int[] actions = { 1, 0, 2, 3 }, targets = { 1, 10, 9, 0 };
                 for (int i = 0; i < actions.Length; i++) {
                     ClickPlanning(canvas, "LiveOrder_AI_" + actions[i]);
                     var order = client.Sent.Last(c => c.type == StockRules.Position);
@@ -838,8 +845,10 @@ namespace BlackWhale.UI.Tests
                     Assert.AreEqual(targets[i], units.Count(u => u.color == Palette.Player("P1")), "entry fills cells and exit clears them");
                     Assert.AreEqual(4, units.Count(u => u.color == Palette.Player("P2")));
                     Assert.AreEqual(StockRules.Supply - targets[i] - 4, units.Count(u => u.color != Palette.Player("P1") && u.color != Palette.Player("P2")));
-                    StringAssert.Contains("잔여 " + (16 - targets[i]) + "/20주", canvas.GetComponentsInChildren<Text>().Single(t => t.name == "ShareOwners_AI").text);
                 }
+                Assert.AreEqual(1f, StockSystemPage.LiveTradeFadeSeconds, "trade card border flash fades out over one second");
+                var aiOutline = canvas.GetComponentsInChildren<RectTransform>().Single(r => r.name == "ShareCard_AI").GetComponent<Outline>();
+                Assert.IsTrue(aiOutline.enabled, "trade flash border activates immediately after a live order");
                 var liveChart = canvas.GetComponentsInChildren<BarChartGraphic>().Single(c => c.name == "TradeChart_AI");
                 liveChart.SetInformationRange(new Vector2Int(4, 9));
                 tablet.ShowBanner("지난 일차의 대기 알림");
@@ -848,14 +857,14 @@ namespace BlackWhale.UI.Tests
                     company.visibleWindows = new[] { new VisibleInformationWindow { startDay = 1, source = "PUBLIC",
                         dailyChangesBps = Enumerable.Range(1, 14).Select(d => (int)(System.Math.Sin(d * .7) * 500 + d * 75)).ToArray() } };
                 client.Receive(new ServerMessage { type = "PLAYER_VIEW", playerView = view });
-                Assert.AreEqual(15, liveChart.CurrentDay);
+                Assert.AreEqual(14, liveChart.CurrentDay);
                 Assert.AreEqual(14, Field<int?>(liveChart, "_trendThroughDay"));
                 Assert.AreEqual(new Vector2Int(4, 9), Field<Vector2Int?>(liveChart, "_informationRange"), "current day does not replace the user's selected range");
                 Assert.IsFalse(canvas.GetComponentsInChildren<Text>().Any(t => t.name == "CurrentDayLabel"), "day labels must not cover charts");
                 Assert.IsFalse(Field<Queue<string>>(tablet, "_bannerQueue").Any(m => m.Contains("지난 일차")), "pending notices expire when the day advances");
                 Assert.AreEqual("", Field<Text>(tablet, "_bannerText").text, "the previous visible notice expires immediately");
                 yield return null;
-                StringAssert.Contains("15일차", Field<Text>(tablet, "_bannerText").text);
+                StringAssert.Contains("14일차", Field<Text>(tablet, "_bannerText").text);
                 tablet.ShowBanner("같은 일차의 안내");
                 client.Receive(new ServerMessage { type = "PLAYER_VIEW", playerView = view });
                 Assert.IsTrue(Field<Queue<string>>(tablet, "_bannerQueue").Contains("같은 일차의 안내"), "same-day refreshes preserve pending notices");
@@ -863,14 +872,19 @@ namespace BlackWhale.UI.Tests
                 ClickPlanning(canvas, "ExpandShare_AI");
                 yield return null; Canvas.ForceUpdateCanvases();
                 var zoom = canvas.GetComponentsInChildren<BarChartGraphic>().Single(c => c.name == "ZoomChart_AI");
-                Assert.AreEqual(15, zoom.CurrentDay, "zoom and trading charts share the current day");
+                Assert.AreEqual(14, zoom.CurrentDay, "zoom and trading charts share the current day");
                 Assert.AreEqual(14, Field<int?>(zoom, "_trendThroughDay"), "zoom shares the last publicly closed day");
                 CapturePlanningScreen(canvas.GetComponent<Canvas>(), "stock-live-current-day-zoom");
                 view.portfolio.processedDay = 29;
                 client.Receive(new ServerMessage { type = "PLAYER_VIEW", playerView = view });
-                Assert.AreEqual(30, zoom.CurrentDay);
-                Assert.AreEqual(30, liveChart.CurrentDay);
+                Assert.AreEqual(29, zoom.CurrentDay);
+                Assert.AreEqual(29, liveChart.CurrentDay);
                 Assert.AreEqual(29, Field<int?>(liveChart, "_trendThroughDay"));
+                view.portfolio.processedDay = 30;
+                client.Receive(new ServerMessage { type = "PLAYER_VIEW", playerView = view });
+                Assert.AreEqual(30, zoom.CurrentDay, "day 30 pause keeps day 30 highlighted");
+                Assert.AreEqual(30, liveChart.CurrentDay);
+                Assert.IsTrue(controls.GetComponentsInChildren<Button>().All(b => !b.interactable), "orders lock during day 30 pause");
                 state.paused = true; client.Receive(new ServerMessage { type = "PUBLIC_STATE", state = state });
                 Assert.AreEqual(30, zoom.CurrentDay, "pause retains the active day");
                 state.paused = false; state.phase = Protocol.Reveal; view.phase = Protocol.Reveal;

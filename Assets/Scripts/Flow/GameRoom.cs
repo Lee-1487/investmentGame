@@ -199,6 +199,19 @@ namespace BlackWhale.Flow
                 return true;
             }
         }
+        public bool KickLobbyPlayer(string playerId, out string kickedConnectionId)
+        {
+            lock (gate)
+            {
+                kickedConnectionId = null;
+                var member = members.Find(m => m.Id == playerId && m.Id != "P1");
+                if (phase != Protocol.Lobby || member == null) return false;
+                kickedConnectionId = member.Connection;
+                RemoveLobbyMember(member);
+                PublishState();
+                return true;
+            }
+        }
         public void ReleaseDisconnectedLobbySlots()
         {
             lock (gate)
@@ -546,14 +559,14 @@ namespace BlackWhale.Flow
             }
             if (StockMode && phase == Protocol.Investment && TimedPhase)
             {
-                int day = Math.Min(30, (int)Math.Floor((now - phaseEnd + 30 * lobbySettings.daySeconds) / lobbySettings.daySeconds));
+                int day = Math.Min(30, (int)Math.Floor((now - phaseEnd + 30 * lobbySettings.daySeconds + StockRules.FinalDayPauseSeconds) / lobbySettings.daySeconds));
                 if (Stock.ProcessedDay < day) {
                     int liquidated = (market as ILeverageMarket)?.LiquidatedThisTurn ?? 0;
                     while (Stock.ProcessedDay < day) Stock.SimulateDay();
                     // [실험] 풀베팅: 강제 청산이 나면 보유 현황과 "누군가 청산" 알림을 모두에게 바로 보낸다.
                     // (내 화면이 "내가 청산됐다"를 알 수 있게 개인 화면을 먼저 보낸다)
                     SendAllViews();
-                    if (((market as ILeverageMarket)?.LiquidatedThisTurn ?? 0) != liquidated) PublishState();
+                    if (Stock.ProcessedDay >= 30 || ((market as ILeverageMarket)?.LiquidatedThisTurn ?? 0) != liquidated) PublishState();
                 }
             }
         }
@@ -673,7 +686,7 @@ namespace BlackWhale.Flow
                     foreach (var member in members) SendView(member.Id);
                     break;
                 case Protocol.Info:
-                    if (StockMode) { Stock.BeginLiveTrading(); Enter(Protocol.Investment, now, 30 * lobbySettings.daySeconds); SendAllViews(); }
+                    if (StockMode) { Stock.BeginLiveTrading(); Enter(Protocol.Investment, now, 30 * lobbySettings.daySeconds + StockRules.FinalDayPauseSeconds); SendAllViews(); }
                     else Enter(Protocol.Selection, now, 32);
                     break;
                 case Protocol.Investment:

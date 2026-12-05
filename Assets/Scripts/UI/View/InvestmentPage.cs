@@ -37,6 +37,7 @@ namespace BlackWhale.UI.View
         private readonly Text[] _lobbyRowLabels = new Text[4];
         private readonly Image[] _lobbyRowFrames = new Image[4], _lobbyRowFills = new Image[4];
         private readonly Dictionary<string, Dropdown[]> _lobbyDropdowns = new Dictionary<string, Dropdown[]>();
+        private readonly Dictionary<string, Button> _lobbyKickButtons = new Dictionary<string, Button>();
         private Button _lobbyReady, _lobbyFill, _lobbyRemove;
         private Text _lobbyStatus, _lobbyTitle;
 
@@ -48,7 +49,7 @@ namespace BlackWhale.UI.View
         {
             var sb = new System.Text.StringBuilder();
             sb.Append(s.stockSystem).Append('|').Append(s.windowInformation).Append('|')
-              .Append(_c.IsHost).Append('|').Append(_c.LocalPlayerId).Append('|').Append(_lobby != null).Append('|');
+              .Append(_c.IsHost).Append('|').Append(_c.LocalPlayerId).Append('|').Append(_lobby != null).Append('|').Append(_lobby?.KickPlayer != null).Append('|');
             var ls = s.lobbySettings;
             if (ls != null) sb.Append(ls.earlyTurnCoins).Append(',').Append(ls.lateTurnCoins).Append(',').Append(ls.publicRevealDays).Append(',')
                 .Append(ls.daySeconds).Append(',').Append(ls.informationStartDay).Append(',').Append(ls.informationEndDay).Append(',').Append(ls.scatteredPublicDays);
@@ -75,6 +76,8 @@ namespace BlackWhale.UI.View
                     SetDropdown(dd[0], new[] { "Adventurous", "Stable", "Strategic" }, p.botPersonality, editable);
                     SetDropdown(dd[1], new[] { "Easy", "Normal", "Hard" }, p.botDifficulty, editable);
                 }
+                if (p != null && _lobbyKickButtons.TryGetValue(p.playerId, out var kick))
+                    kick.interactable = _lobby != null && !_lobby.Busy;
             }
             if (_lobbyReady != null)
             {
@@ -209,7 +212,7 @@ namespace BlackWhale.UI.View
 
             var title = UiKit.Label(root, "<b>참가자</b>  <size=12>" + (s.players?.Length ?? 0) + " / 4명</size>", 18, Palette.Text, TextAnchor.UpperLeft);
             UiKit.Stretch(title.rectTransform, 24, 18, 24, 0);
-            _lobbyTitle = title; _lobbyDropdowns.Clear(); _lobbyReady = _lobbyFill = _lobbyRemove = null; _lobbyStatus = null;
+            _lobbyTitle = title; _lobbyDropdowns.Clear(); _lobbyKickButtons.Clear(); _lobbyReady = _lobbyFill = _lobbyRemove = null; _lobbyStatus = null;
 
             var players = s.players ?? new Player[0];
             bool configurable = s.stockSystem && s.windowInformation;
@@ -230,11 +233,24 @@ namespace BlackWhale.UI.View
                 var label = UiKit.Label(row.transform, LobbyRowText(s, p), 14, Palette.Text, TextAnchor.MiddleLeft);
                 label.horizontalOverflow = HorizontalWrapMode.Overflow;
                 _lobbyRowLabels[i] = label;
-                UiKit.Stretch(label.rectTransform, 16, 0, 16, 0);
+                bool canKick = p != null && _c.IsHost && p.playerId != "P1" && _lobby?.KickPlayer != null;
+                float rightInset = canKick ? 68 : 16;
+                UiKit.Stretch(label.rectTransform, 16, 0, rightInset, 0);
                 if (p?.isBot == true) {
-                    UiKit.Stretch(label.rectTransform, 16, 0, 16, 24);
+                    UiKit.Stretch(label.rectTransform, 16, 0, rightInset, 24);
                     bool editable = _c.IsHost && p.connected && _lobby?.Busy == false && _lobby.SetBotProfile != null;
                     _lobbyDropdowns[p.playerId] = new[] { BotProfileDropdown(row.rectTransform, p, true, editable), BotProfileDropdown(row.rectTransform, p, false, editable) };
+                }
+                if (canKick) {
+                    string targetId = p.playerId;
+                    var kick = UiKit.Button(row.transform, "강퇴", p.isBot ? 11 : 12, Palette.Maroon, Palette.MaroonText, () => _lobby.KickPlayer?.Invoke(targetId));
+                    kick.name = "KickPlayer_" + targetId;
+                    kick.interactable = !_lobby.Busy;
+                    if (p.isBot)
+                        UiKit.Place((RectTransform)kick.transform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(-8, -3), new Vector2(54, 19));
+                    else
+                        UiKit.Place((RectTransform)kick.transform, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-8, 0), new Vector2(54, 28));
+                    _lobbyKickButtons[targetId] = kick;
                 }
             }
             if (configurable) BuildLobbySettings(root, s);
@@ -405,7 +421,9 @@ namespace BlackWhale.UI.View
         private void BuildEnded()
         {
             string reason = _c.Store.EndReason;
-            string text = "<b>게임이 종료되었습니다.</b>\n\n" + (string.IsNullOrEmpty(reason) ? "" : ErrorMessages.ToKorean(reason));
+            string text = reason == ErrorCodes.Kicked
+                ? "<b>방에서 강퇴되었습니다.</b>\n\n" + ErrorMessages.ToKorean(reason)
+                : "<b>게임이 종료되었습니다.</b>\n\n" + (string.IsNullOrEmpty(reason) ? "" : ErrorMessages.ToKorean(reason));
             if (_c.Store.Scoreboard != null) text += "\n\n왼쪽 순위 칸에 마우스를 올려 결과를 확인할 수 있습니다.";
             Message(_body, text);
         }

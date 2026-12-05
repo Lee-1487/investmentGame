@@ -145,7 +145,9 @@ namespace BlackWhale.UI.State
                 case ServerMessageTypes.RoomEnded:
                 case ServerMessageTypes.JoinRejected:
                 case ServerMessageTypes.Disconnected:
-                    EndReason = string.IsNullOrEmpty(message.errorCode) ? message.type : message.errorCode;
+                    // Preserve a specific termination reason (e.g., KICKED) when the socket close follows.
+                    if (string.IsNullOrEmpty(EndReason) || message.type != ServerMessageTypes.Disconnected)
+                        EndReason = string.IsNullOrEmpty(message.errorCode) ? message.type : message.errorCode;
                     _pending.Clear();
                     Raise();
                     return ApplyOutcome.Applied;

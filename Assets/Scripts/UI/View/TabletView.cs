@@ -644,9 +644,18 @@ namespace BlackWhale.UI.View
             return mine;
         }
 
+        private static UiBgm.Track BgmTrackFor(PublicState s)
+        {
+            if (s == null || s.phase == Protocol.Lobby) return UiBgm.Track.Lobby;
+            if (s.phase == Protocol.Info) return UiBgm.Track.Info;
+            if (s.phase == Protocol.Investment || s.phase == Protocol.Reveal) return UiBgm.Track.Market;
+            return UiBgm.Track.None;
+        }
+
         private void DetectNotifications()
         {
             var s = Store.Public;
+            UiBgm.Play(BgmTrackFor(s));
             if (s != null)
             {
                 string phaseKey = s.turn + "|" + s.phase + "|" + s.developerRevision;

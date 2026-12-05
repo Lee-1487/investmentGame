@@ -99,8 +99,8 @@ namespace BlackWhale.Tests
             OwnedAugments(mid, "P1").Add(LeverageRules.Id);
             foreach (var p in new[] { "P1", "P2" }) mid.SetPosition(Live(p), new ShareOrder { companyId = "AI", targetShares = 10 });
             for (int d = 0; d < 10; d++) mid.SimulateDay();
-            // 산 날(1일차) 봉은 종가에 체결되어 손익이 없으므로, 레버리지 전 보유 손익은 2~10일차만이다.
-            int before = mid.GetWindow(1, "AI", 10, 1)[0] - mid.GetWindow(1, "AI", 1, 1)[0];
+            // 0일차(1일차 공개 전)에 진입했으므로 레버리지 전 보유 손익은 1~10일차 전체이다.
+            int before = mid.GetWindow(1, "AI", 10, 1)[0];
             Check(mid.UseLeverage(Live("P1"), "AI").Success && mid.GetPortfolio("P1").leverageStartDay == 10, "lever on day ten");
             mid.LockPortfolios(); mid.SettleTurn(new RequestContext("L", 1, Protocol.Reveal));
             int full = AiReturn(mid, "P2");

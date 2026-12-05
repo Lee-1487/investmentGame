@@ -12,7 +12,7 @@ namespace BlackWhale.Rules
             public string Claim;
             public bool Active;
             public Interval[] Plan = Array.Empty<Interval>();
-            /// <summary>실시간 매수: 산 시점의 완료된 날(ProcessedDay). 다음 날 봉 안에서 체결된다. -1 = 실시간 매수 아님.</summary>
+            /// <summary>실시간 매수: 진입한 시점의 공개 일차(ProcessedDay). 해당 일차 종가로 즉시 체결된다. -1 = 실시간 매수 아님.</summary>
             public int BoughtDay = -1;
             /// <summary>이 주식의 매수가(0일 대비 bps) = 산 날 봉의 종가(양봉이면 맨 위, 음봉이면 맨 아래). 봉이 닫힌 뒤 정해진다.</summary>
             public int EntryBps;
@@ -240,7 +240,7 @@ namespace BlackWhale.Rules
             foreach (var slot in slots.ToList()) {
                 slot.Active = delta > 0;
                 slot.Claim = slot.Active ? company : null;
-                // 매수는 지금 진행 중인 봉(ProcessedDay + 1일)의 종가에 체결된다. 봉이 닫히면 SimulateDay가 확정한다.
+                // 현재 공개된 일차(ProcessedDay)의 종가로 즉시 진입·체결된다.
                 slot.BoughtDay = slot.Active ? ProcessedDay : -1;
                 slot.EntryBps = slot.Active ? market.ChangeBps(company, ProcessedDay) : 0;
             }
@@ -413,14 +413,8 @@ namespace BlackWhale.Rules
                     if (!liveTrading && company == "BANK" && p.BankPlan.Length > 0 && !p.BankPlan.Any(i => i.entryDay <= day && day <= i.exitDay)) continue;
                     // Each slot represents a fixed share of the turn's starting capital.
                     // Sum chart percentage-point differences across held days, without price ratios or compounding.
+                    // 실시간 매수는 이미 공개된 ProcessedDay 종가로 즉시 체결되므로, 다음 날부터 바로 등락이 반영된다.
                     decimal change = (market.ChangeBps(company, day) - market.ChangeBps(company, day - 1)) / 10000m;
-                    // 매수가 = 산 날 봉의 종가(양봉이면 맨 위, 음봉이면 맨 아래). 산 날의 등락은 받지 않고
-                    // 다음 날부터 평소처럼 오르내린다.
-                    if (liveTrading && slot.Active && slot.BoughtDay == day - 1)
-                    {
-                        change = 0m;
-                        slot.EntryBps = market.ChangeBps(company, day);
-                    }
                     // Hidden protection changes the holder's daily return, never the shared chart or its prelude.
                     if (day >= 26 && company != "BANK" && p.Augments.Contains("HIDDEN_LOSS_CONTROL"))
                         change *= change < 0 ? .2m : .5m;
@@ -455,12 +449,12 @@ namespace BlackWhale.Rules
                 CloseLeverageDay(entry.Key, p, day, leverageChange, leverageHeld);
             }
         }
-        /// <summary>지금 들고 있고 체결이 확정된(산 날 봉이 닫힌) 주식들의 평균 매수가(평단가, 0일 대비 bps)와 그중 가장 이른 체결일.</summary>
+        /// <summary>지금 들고 있는 주식들의 평균 매수가(평단가, 0일 대비 bps)와 그중 가장 이른 진입일.</summary>
         private (int average, int firstDay) AverageEntry(StockPlayer p, string company)
         {
-            var held = p.Slots.Where(s => s.Active && s.Claim == company && s.BoughtDay >= 0 && s.BoughtDay < ProcessedDay).ToArray();
+            var held = p.Slots.Where(s => s.Active && s.Claim == company && s.BoughtDay >= 0).ToArray();
             if (held.Length == 0 || company == "BANK") return (0, 0);
-            return ((int)Math.Round(held.Average(s => (double)s.EntryBps), MidpointRounding.AwayFromZero), held.Min(s => s.BoughtDay) + 1);
+            return ((int)Math.Round(held.Average(s => (double)s.EntryBps), MidpointRounding.AwayFromZero), held.Min(s => s.BoughtDay));
         }
         private static Interval[] HeldIntervals(int[] quantities)
         {
