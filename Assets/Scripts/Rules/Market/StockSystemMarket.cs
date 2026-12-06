@@ -195,7 +195,7 @@ namespace BlackWhale.Rules
         private IEnumerable<string> AugmentCompanies(string player)
         {
             var p = stockPlayers[player];
-            return InvestmentRules.CompanyIds.Where(company => company != "BANK" && p.Shares[company] > 0)
+            return InvestmentRules.CompanyIds.Where(company => p.Shares[company] > 0)
                 .OrderByDescending(company => p.Shares[company]).ThenBy(company => company).Take(2);
         }
 
@@ -219,16 +219,15 @@ namespace BlackWhale.Rules
         private bool LongTermReady(string player, string company)
         {
             var p = stockPlayers[player];
-            return company != "BANK" && p.Augments.Contains("LONG_TERM")
+            return p.Augments.Contains("LONG_TERM")
                 && p.Shares[company] > 0 && p.AugmentHeldDays[company] >= 10;
         }
 
         private bool MajorShareholderReady(StockPlayer p, string company)
-            => company != "BANK" && p.Augments.Contains("MAJOR_SHAREHOLDER") && p.Shares[company] >= 11;
+            => p.Augments.Contains("MAJOR_SHAREHOLDER") && p.Shares[company] >= 11;
 
         private decimal CurrentSessionExtraGain(string player, string company)
         {
-            if (company == "BANK") return 0m;
             var p = stockPlayers[player];
             decimal sGain = p.SessionGain[company];
             if (sGain <= 0m) return 0m;
@@ -241,14 +240,14 @@ namespace BlackWhale.Rules
 
         private static decimal MajorShareholderExtraGain(StockPlayer p, string company)
         {
-            if (company == "BANK" || !p.Augments.Contains("MAJOR_SHAREHOLDER")) return 0m;
+            if (!p.Augments.Contains("MAJOR_SHAREHOLDER")) return 0m;
             decimal mg = p.MajorGain[company];
             return mg > 0m ? mg * 1.5m : 0m;
         }
 
         private static decimal DiversifyExtraGain(StockPlayer p, string company, decimal clampedRawGain)
         {
-            if (company == "BANK" || !p.Augments.Contains("DIVERSIFY")) return 0m;
+            if (!p.Augments.Contains("DIVERSIFY")) return 0m;
             if (clampedRawGain < 0m) return -clampedRawGain * 0.4m;
             int bonusPct = StockRules.DiversifyBonusPercent(p.DiversifyDays);
             return clampedRawGain > 0m && bonusPct > 0 ? clampedRawGain * bonusPct / 100m : 0m;
@@ -511,7 +510,8 @@ namespace BlackWhale.Rules
                     // 자동으로 예금 수익이 붙지 않도록 한다.
                     string company = liveTrading ? (slot.Active ? slot.Claim ?? "BANK" : null) : Invested(slot, day) ? slot.Claim : "BANK";
                     if (string.IsNullOrEmpty(company)) continue;
-                    if (company != "BANK") heldCompanies.Add(company);
+                    bool explicitHold = liveTrading || slot.Claim != null;
+                    if (explicitHold) heldCompanies.Add(company);
                     // Outside the BANK reservation, idle slots remain cash without market returns.
                     if (!liveTrading && company == "BANK" && p.BankPlan.Length > 0 && !p.BankPlan.Any(i => i.entryDay <= day && day <= i.exitDay)) continue;
                     // Each slot represents a fixed share of the turn's starting capital.
@@ -519,11 +519,11 @@ namespace BlackWhale.Rules
                     // 실시간 매수는 이미 공개된 ProcessedDay 종가로 즉시 체결되므로, 다음 날부터 바로 등락이 반영된다.
                     decimal change = (market.ChangeBps(company, day) - market.ChangeBps(company, day - 1)) / 10000m;
                     // 하락장 탐색기 선물 매도(숏) 포지션: 하락 시 수익, 상승 시 손실
-                    if (slot.IsShort && company != "BANK") change = -change;
+                    if (slot.IsShort && explicitHold) change = -change;
                     p.Gain[company] += change;
-                    p.SessionGain[company] += change;
-                    if (day >= 26 && company != "BANK") p.HiddenGain[company] += change;
-                    if (company != "BANK")
+                    if (explicitHold) p.SessionGain[company] += change;
+                    if (day >= 26 && explicitHold) p.HiddenGain[company] += change;
+                    if (explicitHold)
                     {
                         dayCompanyGain.TryGetValue(company, out var acc);
                         dayCompanyGain[company] = acc + change;
@@ -563,7 +563,7 @@ namespace BlackWhale.Rules
         private (int average, int firstDay) AverageEntry(StockPlayer p, string company)
         {
             var held = p.Slots.Where(s => s.Active && s.Claim == company && s.BoughtDay >= 0).ToArray();
-            if (held.Length == 0 || company == "BANK") return (0, 0);
+            if (held.Length == 0) return (0, 0);
             return ((int)Math.Round(held.Average(s => (double)s.EntryBps), MidpointRounding.AwayFromZero), held.Min(s => s.BoughtDay));
         }
         private static Interval[] HeldIntervals(int[] quantities)
@@ -598,7 +598,7 @@ namespace BlackWhale.Rules
         }
         private static decimal HiddenLossControlDelta(StockPlayer p, string company)
         {
-            if (company == "BANK" || !p.Augments.Contains("HIDDEN_LOSS_CONTROL")) return 0m;
+            if (!p.Augments.Contains("HIDDEN_LOSS_CONTROL")) return 0m;
             decimal hidden = p.HiddenGain[company];
             if (hidden == 0m) return 0m;
             return hidden < 0m ? -hidden * 0.5m : hidden;

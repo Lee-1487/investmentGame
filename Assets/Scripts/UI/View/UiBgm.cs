@@ -1,9 +1,8 @@
 // 배경음악(BGM) 재생기. Assets/Resources/BGM 아래의 CC0 음원을 화면 상태에 따라 전환하며 부드럽게 크로스페이드한다.
 // - Prologue: 시작 스토리라인 전개(어둡고 묵직한 분위기)
 // - Lobby: 방 만들기 · 참가 · 대기실 화면
-// - Info: 게임 내 정보 탐색 단계
+// - Info: 정보 탐색 · 증강 선택 · 투자 결과 등 시장 공개 이외의 게임 단계
 // - Market: 게임 내 시장 공개(실시간 주가 공개 · 전체 시장 공개) 단계
-// (증강 선택·그리기·정산 등 그 외 게임 내 단계는 Track.None으로 부드럽게 페이드 아웃한다.)
 // 플레이 중이 아니거나(에디터 테스트) 배치 모드면 아무것도 하지 않는다.
 using System;
 using System.Collections.Generic;
@@ -16,7 +15,14 @@ namespace BlackWhale.UI.View
         public enum Track { None, Prologue, Lobby, Info, Market }
 
         /// <summary>전체 배경음악 크기(0~1). 효과음(UiSound)보다 한 단계 낮춰 대사·클릭음이 묻히지 않게 한다.</summary>
+        public const string VolumePreferenceKey = "BlackWhale.BgmVolume";
         public static float Volume = 0.35f;
+
+        public static void SetVolume(float volume)
+        {
+            Volume = Mathf.Clamp01(volume);
+            PlayerPrefs.SetFloat(VolumePreferenceKey, Volume);
+        }
 
         /// <summary>트랙 전환 시 크로스페이드 시간(초).</summary>
         public static float CrossfadeSeconds = 0.8f;
@@ -39,6 +45,7 @@ namespace BlackWhale.UI.View
             _current = Track.None;
             Clips.Clear();
             Muted = false;
+            Volume = Mathf.Clamp01(PlayerPrefs.GetFloat(VolumePreferenceKey, 0.35f));
         }
 
         public static void Play(Track track)
@@ -131,7 +138,7 @@ namespace BlackWhale.UI.View
             private AudioSource _fading;
             private float _fadeDuration = 0.8f;
             private float _fadeElapsed;
-            private float _activeStartVol;
+            private float _activeGain;
             private float _fadingStartVol;
             private bool _fadingInProgress;
 
@@ -171,8 +178,8 @@ namespace BlackWhale.UI.View
                 _active = _fading;
                 _fading = prev;
 
-                _fadingStartVol = _fading.isPlaying ? _fading.volume : 0f;
-                _activeStartVol = 0f;
+                _fadingStartVol = _fading.isPlaying ? _activeGain : 0f;
+                _activeGain = 0f;
                 _fadeDuration = Mathf.Max(0.05f, duration);
                 _fadeElapsed = 0f;
                 _fadingInProgress = true;
@@ -197,10 +204,11 @@ namespace BlackWhale.UI.View
                 {
                     _fadeElapsed += Mathf.Min(Time.unscaledDeltaTime, 0.1f);
                     float t = Mathf.Clamp01(_fadeElapsed / _fadeDuration);
+                    _activeGain = t;
                     if (_active != null && _active.clip != null)
-                        _active.volume = Mathf.Lerp(_activeStartVol, target, t);
+                        _active.volume = _activeGain * target;
                     if (_fading != null && _fading.isPlaying)
-                        _fading.volume = Mathf.Lerp(_fadingStartVol, 0f, t);
+                        _fading.volume = Mathf.Lerp(_fadingStartVol, 0f, t) * target;
 
                     if (t >= 1f)
                     {

@@ -88,7 +88,12 @@ namespace BlackWhale.Network
             if (closing) return;
             closing = true;
             lifetime.Cancel();
-            DisconnectClient();
+            if (Client != null)
+            {
+                Client.MessageReceived -= OnMessage;
+                Client.Leave();
+                Client = null;
+            }
             server?.Dispose(); server = null;
             hostedRoom = null;
         }

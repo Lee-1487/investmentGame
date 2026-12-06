@@ -1,5 +1,5 @@
 {
-    "registeredVersion": 2,
+    "registeredVersion": 3,
     "patterns": [
         {
             "id": "builtin-rectangle",
@@ -10,6 +10,10 @@
             "baseShape": 3,
             "useCustomProbability": false,
             "probabilityPercent": 0.0,
+            "useRiskyProbability": false,
+            "riskyProbabilityPercent": 0.0,
+            "useStableProbability": true,
+            "stableProbabilityPercent": 30.0,
             "amplitudeBps": 1000,
             "startDay": 0,
             "vertices": [
@@ -45,6 +49,10 @@
             "baseShape": 1,
             "useCustomProbability": false,
             "probabilityPercent": 0.0,
+            "useRiskyProbability": false,
+            "riskyProbabilityPercent": 0.0,
+            "useStableProbability": true,
+            "stableProbabilityPercent": 15.0,
             "amplitudeBps": 1000,
             "startDay": 0,
             "vertices": [
@@ -72,6 +80,10 @@
             "baseShape": 2,
             "useCustomProbability": false,
             "probabilityPercent": 0.0,
+            "useRiskyProbability": false,
+            "riskyProbabilityPercent": 0.0,
+            "useStableProbability": true,
+            "stableProbabilityPercent": 35.0,
             "amplitudeBps": 1000,
             "startDay": 0,
             "vertices": [
@@ -99,6 +111,10 @@
             "baseShape": 4,
             "useCustomProbability": false,
             "probabilityPercent": 0.0,
+            "useRiskyProbability": false,
+            "riskyProbabilityPercent": 0.0,
+            "useStableProbability": true,
+            "stableProbabilityPercent": 20.0,
             "amplitudeBps": 1000,
             "startDay": 0,
             "vertices": [
@@ -127,6 +143,61 @@
         "spaceBps": 2500
     },
     "baseSettings": {
-        "surgeMultiplier": 3.0
+        "rulesVersion": 2,
+        "surgeMultiplier": 3.0,
+        "quietMultiplier": 0.1,
+        "stableHiddenMultiplier": 1.5,
+        "volatileHiddenMultiplier": 2.0,
+        "baseStartMinDay": 0,
+        "baseStartMaxDay": 5,
+        "baseDurationMin": 10,
+        "baseDurationMax": 25,
+        "mwMinSegmentDays": 2,
+        "mwMaxSegmentDays": 8,
+        "rectMinVertices": 6,
+        "rectMaxVertices": 10,
+        "rectMinSegmentDays": 1,
+        "rectMinReversalDays": 1,
+        "rectMaxReversalDays": 2,
+        "flagMinCount": 1,
+        "flagMaxCount": 3,
+        "flagMinPlateauDays": 4,
+        "flagMaxPlateauDays": 8,
+        "flagMinSurgeDays": 1,
+        "flagMaxSurgeDays": 2,
+        "hiddenStartDay": 26,
+        "hiddenLength": 5,
+        "hiddenPreludeDays": 4,
+        "lightningMinDays": 1,
+        "lightningMaxDays": 1,
+        "crashMinDays": 2,
+        "crashMaxDays": 3,
+        "stableSplitMinDays": 1,
+        "stableSplitMaxDays": 4,
+        "bankUptrendPercent": 60.0,
+        "bankTurnMinDay": 8,
+        "bankTurnMaxDay": 20,
+        "bankFlatWaveMinBps": 20,
+        "bankFlatWaveMaxBps": 50,
+        "bankTrendMinTotalBps": 800,
+        "bankTrendMaxTotalBps": 1400,
+        "hiddenProbabilities": [
+            {
+                "companyId": "FOOD",
+                "upDown": 40.0,
+                "downUp": 60.0,
+                "decline": 60.0,
+                "lightning": 10.0,
+                "crash": 30.0
+            },
+            {
+                "companyId": "AUTO",
+                "upDown": 40.0,
+                "downUp": 60.0,
+                "decline": 60.0,
+                "lightning": 10.0,
+                "crash": 30.0
+            }
+        ]
     }
 }
