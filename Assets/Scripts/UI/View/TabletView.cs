@@ -1036,9 +1036,7 @@ namespace BlackWhale.UI.View
             // 뒤집기!는 공개 기록이 없으므로, 내 포트폴리오에 이번 턴 사용이 보이면 나에게만 성공을 알린다.
             if (live && p != null && p.reverseUsedTurn == s.turn && !string.IsNullOrEmpty(p.reverseTargetId) && _reverseAnnouncedTurn != s.turn)
             {
-                _reverseAnnouncedTurn = s.turn;
-                ShowBannerAlways("<color=#C084FC><b>" + PlayerName(p.reverseTargetId) + " 뒤집기 성공!</b></color> 다음 날부터 " + ReverseRules.Days
-                    + "일 동안 수익이 손실로 뒤집힙니다. <color=#C084FC>상대는 모르고, 결과 화면에서 공개됩니다.</color>");
+                _reverseAnnouncedTurn = s.turn; // 알림 띠는 띄우지 않고 조준선 연출·효과음만
                 UiSound.Play(UiSound.Kind.Warning);
                 var target = _slots.FirstOrDefault(x => x.PlayerId == p.reverseTargetId);
                 if (target != null) SnipeHitFx.Play(target.Rect);
