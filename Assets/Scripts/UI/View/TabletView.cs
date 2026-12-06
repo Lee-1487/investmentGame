@@ -1013,8 +1013,7 @@ namespace BlackWhale.UI.View
                 return;
             }
             _snipeArmed = playerId; _snipeArmedAt = Time.unscaledTime;
-            UiSound.Play(UiSound.Kind.Turn);
-            ShowBannerAlways("<color=#FF5A5A><b>" + PlayerName(playerId) + "</b></color> 조준 중 · 3초 안에 한 번 더 누르면 <color=#FF5A5A><b>" + AttackName(attack) + "!</b></color>");
+            UiSound.Play(UiSound.Kind.Turn); // 조준 안내는 칸 위의 '한 번 더 눌러' 표시로만(상단 알림 띠 없음)
         }
 
         /// <summary>매 프레임: 전광판 칸마다 조준 가능/조준 중/매수 금지 일수를 맞춘다.</summary>
