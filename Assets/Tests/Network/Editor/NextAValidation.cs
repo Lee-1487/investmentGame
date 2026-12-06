@@ -392,7 +392,7 @@ namespace BlackWhale.Tests
                 var state = h.Room.Snapshot(); Check(state.turn == t && state.selectionIndex == 0, "fresh turn " + t);
                 Check(h.Market.GetSelectedCompanies("P1").Length == 0 && !h.Market.IsOrderLocked("P1"), "selections/orders reset");
                 if (t <= 8) Check(state.seatPlayerIds[0] == "P" + ((t - 1) % 4 + 1), "seat rotation " + t);
-                int duration = t == 3 || t == 6 || t == 9 ? 175 : 160;
+                int duration = t == 3 || t == 6 || t == 9 ? 178 : 163; // 결과 화면 8초 포함
                 h.Clock.Seconds = start + duration - 0.001; h.Room.Tick();
                 Check(h.Room.Snapshot().turn == t && h.Room.Snapshot().phase == Protocol.Result, "result before next turn");
                 h.Clock.Seconds = start + duration; h.Room.Tick(); start += duration;

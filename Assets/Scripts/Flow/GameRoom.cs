@@ -734,7 +734,7 @@ namespace BlackWhale.Flow
                                 initialOrder.Select(id => StockMode ? 0 : progression.GetCoins(roomId, id)).ToArray());
                         latestBoard = scoreboard;
                     }
-                    Enter(Protocol.Result, now, SwapActive ? SwapRules.ResultSeconds : 5); // 교환 턴은 견제왕 발표를 볼 시간
+                    Enter(Protocol.Result, now, SwapActive ? SwapRules.ResultSeconds : 8); // 결과 화면 8초(5→8, 결과를 볼 시간 확보). 교환 턴은 견제왕 발표를 볼 시간
                     if (scoreboard != null) Broadcast(new ServerMessage { type = "SCOREBOARD", scoreboard = scoreboard });
                     foreach (Member member in members) SendView(member.Id);
                     break;

@@ -297,7 +297,8 @@ namespace BlackWhale.UI.View
             {
                 var p = ranked[i];
                 bool winner = string.IsNullOrEmpty(m.WinnerId) ? p.Rank == 1 : p.Id == m.WinnerId;
-                float height = winner ? 1f : Mathf.Max(0.62f, 0.9f - 0.1f * i);
+                // 단상 높이 차이는 살리되, 아래 순위 칸도 글자가 들어갈 만큼은 남긴다(4위 글자 넘침 방지).
+                float height = winner ? 1f : Mathf.Max(0.74f, 0.9f - 0.06f * i);
                 var col = UiKit.Rect(podium, "Place_" + p.Id);
                 UiKit.Anchor(col, i / (float)n, 0, (i + 1) / (float)n, height, 6, 0);
                 col.offsetMin = new Vector2(6, 0);
@@ -322,6 +323,9 @@ namespace BlackWhale.UI.View
                     "<size=12><color=#B39C74>최고 단일 턴</color></size>  " + best,
                     14, Palette.Text, TextAnchor.UpperCenter);
                 UiKit.Stretch(text.rectTransform, 8, 16, 8, 8);
+                text.rectTransform.pivot = new Vector2(0.5f, 1f); // 줄일 때 위쪽 가운데 기준
+                text.rectTransform.offsetMin = new Vector2(8, 8); text.rectTransform.offsetMax = new Vector2(-8, -16);
+                text.gameObject.AddComponent<FitTextToRect>(); // 칸보다 글이 길면 칸 안에 들어오게 통째로 줄인다
 
                 // 4위부터 차례로 올라오고 우승자는 마지막에 크게 강조
                 float delay = (ranked.Count - 1 - i) * 0.3f + (winner ? 0.25f : 0f);
@@ -339,6 +343,33 @@ namespace BlackWhale.UI.View
                     ? "동점이면 최종 자산 → 남은 코인 → 최고 단일 턴 수익률 → 시작 추첨 순서로 순위를 정합니다(판정은 서버)."
                     : m.FinalNote, 11, Palette.SubText, TextAnchor.LowerLeft);
             UiKit.Stretch(note.rectTransform, 4, 0, 4, 2);
+        }
+    }
+
+    /// <summary>
+    /// 글자 크기가 섞인(리치 텍스트) 라벨이 칸보다 길 때, 라벨 전체를 같은 비율로 줄여 칸 밖으로 삐져나오지 않게 한다.
+    /// 위쪽 가운데를 기준으로 줄어들고, 칸이 충분하면 원래 크기(1배) 그대로 둔다.
+    /// </summary>
+    [RequireComponent(typeof(Text))]
+    internal sealed class FitTextToRect : MonoBehaviour
+    {
+        private Text _text;
+        private RectTransform _rt;
+        private float _lastW = -1, _lastH = -1;
+        private string _lastText;
+
+        private void Awake() { _text = GetComponent<Text>(); _rt = (RectTransform)transform; }
+
+        private void LateUpdate()
+        {
+            var r = _rt.rect;
+            if (r.width <= 0 || r.height <= 0) return;
+            if (Mathf.Approximately(r.width, _lastW) && Mathf.Approximately(r.height, _lastH) && _lastText == _text.text) return;
+            _lastW = r.width; _lastH = r.height; _lastText = _text.text;
+            _rt.localScale = Vector3.one;
+            float need = _text.preferredHeight;
+            float s = need > r.height ? Mathf.Max(0.5f, r.height / need) : 1f;
+            _rt.localScale = new Vector3(s, s, 1f);
         }
     }
 }
