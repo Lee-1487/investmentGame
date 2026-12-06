@@ -1080,10 +1080,9 @@ namespace BlackWhale.UI.View
                 if (e.kind == HalveRules.Id)
                 {
                     const string effect = "이번 턴 수익 50% 감소 (손실이면 그대로)";
-                    ShowBannerAlways(meHit
+                    // 쏜 사람에게는 '성공!' 알림을 띄우지 않는다(조준선 연출·효과음만).
+                    if (!meShot) ShowBannerAlways(meHit
                         ? "<color=#FF5A5A><b>" + PlayerName(e.shooterId) + "에게 반토막당했다!</b></color> " + effect
-                        : meShot
-                        ? "<color=#FF5A5A><b>" + PlayerName(e.targetId) + " 반토막 성공!</b></color> " + effect
                         : "<color=#FF5A5A><b>" + PlayerName(e.shooterId) + " → " + PlayerName(e.targetId) + " 반토막!</b></color> " + effect);
                     UiSound.Play(UiSound.Kind.Warning);
                     var hitSlot = _slots.FirstOrDefault(x => x.PlayerId == e.targetId);
@@ -1094,10 +1093,8 @@ namespace BlackWhale.UI.View
                 string shares = e.closedShares > 0 ? "보유 주식 " + e.closedShares + "주 강제 매도" : "보유 주식 없음";
                 string msg = meHit
                     ? "<color=#FF5A5A><b>" + PlayerName(e.shooterId) + "에게 저격당했다!</b></color> " + shares + " · " + SnipeRules.BlockDays + "일 동안 매수 금지 (BANK·매도는 가능)"
-                    : meShot
-                    ? "<color=#FF5A5A><b>" + PlayerName(e.targetId) + " 저격 성공!</b></color> " + shares + " · " + SnipeRules.BlockDays + "일 매수 금지"
                     : "<color=#FF5A5A><b>" + PlayerName(e.shooterId) + " → " + PlayerName(e.targetId) + " 저격!</b></color> " + shares + " · " + SnipeRules.BlockDays + "일 매수 금지";
-                ShowBannerAlways(msg);
+                if (!meShot) ShowBannerAlways(msg); // 쏜 사람에게는 '성공!' 알림 없음(조준선 연출·효과음만)
                 UiSound.Play(UiSound.Kind.Warning);
                 var slot = _slots.FirstOrDefault(x => x.PlayerId == e.targetId);
                 if (slot != null) SnipeHitFx.Play(slot.Rect);
