@@ -140,7 +140,6 @@ namespace BlackWhale.Tests
             var m = Line(45, 2000, false);
             OwnedAugments(m, "P1").Add(LeverageRules.Id);
             Check(m.UseLeverage(Live("P2"), "AI").ErrorCode == "LEVERAGE_UNAVAILABLE", "needs the augment");
-            Check(m.UseLeverage(Live("P1"), "BANK").ErrorCode == "LEVERAGE_BANK", "not on BANK");
             Check(m.UseLeverage(Live("P1"), "NOPE").ErrorCode == "INVALID_COMPANY", "unknown company");
             Check(m.UseLeverage(Live("P1"), "BIO").Success, "first use");
             Check(m.UseLeverage(Live("P1"), "AI").ErrorCode == "LEVERAGE_USED", "second use in the same turn is blocked");
@@ -152,7 +151,7 @@ namespace BlackWhale.Tests
             Check(p2.leverageUses == 1 && p2.leverageCompany == null && m.LeveragedThisTurn == 0, "turn 2: exhausted uses, button stays gone");
             Check(!LeverageRules.CanUse(s2, p2, "AI"), "client hides the button after 1 use");
             var fresh = new PortfolioState { augments = new[] { LeverageRules.Id } };
-            Check(LeverageRules.CanUse(s2, fresh, "AI") && !LeverageRules.CanUse(s2, fresh, "BANK"), "client shows it for non-BANK before use");
+            Check(LeverageRules.CanUse(s2, fresh, "AI") && LeverageRules.CanUse(s2, fresh, "BANK"), "client shows leverage for all companies including BANK before use");
             s2.swapTurn = true; Check(!LeverageRules.CanUse(s2, fresh, "AI"), "client hides it in the swap turn");
         }
 

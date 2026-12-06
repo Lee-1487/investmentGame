@@ -27,7 +27,7 @@ namespace BlackWhale.Shared
         /// <summary>이번 턴에 이 계좌가 레버리지 버튼을 누를 수 있는지(버튼 표시용).</summary>
         public static bool CanUse(PublicState s, PortfolioState p, string company)
             => s != null && p != null && s.stockSystem && s.phase == Protocol.Investment && !s.swapTurn && !s.paused
-               && company != "BANK" && p.augments != null && System.Array.IndexOf(p.augments, Id) >= 0
+               && !string.IsNullOrEmpty(company) && p.augments != null && System.Array.IndexOf(p.augments, Id) >= 0
                && p.leverageUses < MaxUses && p.leverageTurn != s.turn && p.processedDay < 30;
     }
     public interface ILeverageMarket

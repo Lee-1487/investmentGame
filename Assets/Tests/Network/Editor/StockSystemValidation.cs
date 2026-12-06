@@ -566,10 +566,12 @@ namespace BlackWhale.Tests
             m.BeginTurn(new RequestContext("DOWN", 1, Protocol.Info), Players);
             OwnedAugments(m, "P1").Add("DOWNTURN_EXPLORER");
             m.BeginLiveTrading();
-            // 하락장 탐색기가 없으면 공매도(음수 수량) 거절, 하락장 탐색기 보유 시 비은행은 하락 전용(양수 매수 거절), BANK는 항상 일반 예금만 가능
+            // 하락장 탐색기가 없으면 공매도(음수 수량) 거절, 하락장 탐색기 보유 시 BANK 포함 전 종목 하락 전용(양수 매수 거절)
             Check(m.SetPosition(new RequestContext("DOWN", 1, Protocol.Investment, "P2"), new ShareOrder { companyId = "AI", targetShares = -1 }).ErrorCode == "SHARE_LIMIT", "short requires downturn explorer");
-            Check(m.SetPosition(new RequestContext("DOWN", 1, Protocol.Investment, "P1"), new ShareOrder { companyId = "AI", targetShares = 1 }).ErrorCode == "SHARE_LIMIT", "downturn explorer trades non-BANK stocks in short-only mode");
-            Check(m.SetPosition(new RequestContext("DOWN", 1, Protocol.Investment, "P1"), new ShareOrder { companyId = "BANK", targetShares = -1 }).ErrorCode == "SHARE_LIMIT", "BANK cannot be shorted");
+            Check(m.SetPosition(new RequestContext("DOWN", 1, Protocol.Investment, "P1"), new ShareOrder { companyId = "AI", targetShares = 1 }).ErrorCode == "SHARE_LIMIT", "downturn explorer trades stocks in short-only mode");
+            Check(m.SetPosition(new RequestContext("DOWN", 1, Protocol.Investment, "P1"), new ShareOrder { companyId = "BANK", targetShares = 1 }).ErrorCode == "SHARE_LIMIT", "BANK also obeys short-only mode under downturn explorer");
+            Check(m.SetPosition(new RequestContext("DOWN", 1, Protocol.Investment, "P1"), new ShareOrder { companyId = "BANK", targetShares = -1 }).Success, "BANK can be shorted with downturn explorer");
+            Check(m.SetPosition(new RequestContext("DOWN", 1, Protocol.Investment, "P1"), new ShareOrder { companyId = "BANK", targetShares = 0 }).Success, "clear BANK short before AI test");
             // P1은 AI 10주 숏 진입(-10, 개인 한도 10주), P2는 AI 10주 롱 진입(+10), P3는 잔여 0주(1주 거절)
             Check(m.SetPosition(new RequestContext("DOWN", 1, Protocol.Investment, "P1"), new ShareOrder { companyId = "AI", targetShares = -11 }).ErrorCode == "SHARE_LIMIT", "downturn explorer personal limit is 10 shares");
             Check(m.SetPosition(new RequestContext("DOWN", 1, Protocol.Investment, "P1"), new ShareOrder { companyId = "AI", targetShares = -10 }).Success, "short entry from zero");
@@ -741,7 +743,7 @@ namespace BlackWhale.Tests
                     market.BeginLiveTrading();
                     foreach (string player in Players.Take(2))
                         Check(market.SetPosition(new RequestContext("H", 1, Protocol.Investment, player),
-                            new ShareOrder { companyId = "BANK", targetShares = 20 }).Success, "explicit live BANK holding");
+                            new ShareOrder { companyId = "BANK", targetShares = 10 }).Success, "explicit live BANK holding up to 10 shares");
                     for (int day = 1; day <= 30; day++)
                     {
                         if (day == sample[0] || day == sample[1] + 1)
@@ -771,7 +773,8 @@ namespace BlackWhale.Tests
                 }
                 var protectedBank = detail.Single(p => p.playerId == "P1").companyProfits.Single(p => p.companyId == "BANK");
                 var ordinaryBank = detail.Single(p => p.playerId == "P2").companyProfits.Single(p => p.companyId == "BANK");
-                Check(protectedBank.returnBps == ordinaryBank.returnBps && protectedBank.profit == ordinaryBank.profit, "BANK chart return and cash interest are exempt from hidden loss control");
+                if (!live)
+                    Check(protectedBank.returnBps == ordinaryBank.returnBps && protectedBank.profit == ordinaryBank.profit, "implicit idle BANK slots in draft mode stay untouched");
                 Check(market.GetWindow(1, "AI", 25, 6).SequenceEqual(new[] { 1000, 0, 1000, 0, 0, 1000 }), "augment never modifies the shared hidden chart");
             }
         }

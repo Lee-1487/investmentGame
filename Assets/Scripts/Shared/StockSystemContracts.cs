@@ -17,7 +17,7 @@ namespace BlackWhale.Shared
         public const string Position = "SET_STOCK_POSITION";
         public const string Trade = "DRAFT_SHARES", Pass = "PASS_DRAFT", Choose = "CHOOSE_AUGMENT", Priority = "USE_DRAFT_PRIORITY";
         public const string Reroll = "REROLL_AUGMENT";
-        public const string RiskCategory = "(위험)", LongTermCategory = "(장기)", DiversifyCategory = "(분산)", AttackCategory = "(공격)";
+        public const string RiskCategory = "(위험)", LongTermCategory = "(장기)", DiversifyCategory = "(분산)", ItemCategory = "(아이템)", AttackCategory = "(공격)";
         public static readonly string[] Augments = { "MAJOR_SHAREHOLDER", "DIVERSIFY", "LONG_TERM", "HIDDEN_LOSS_CONTROL", "STEADY_BUY", "HOLD_TO_END", "DOWNTURN_EXPLORER", LeverageRules.Id };
         private static readonly Dictionary<string, string> _nameOverrides = new Dictionary<string, string>();
         private static readonly Dictionary<string, string> _descOverrides = new Dictionary<string, string>();
@@ -35,7 +35,7 @@ namespace BlackWhale.Shared
         public const int DownturnShareLimit = 10, DownturnMultiplierPct = 250, DownturnLiquidationBps = -5000;
         public static int DiversifyBonusPercent(int days) => days >= DiversifyTargetDays ? 50 : 0;
         public static bool CanShort(string[] augments, string company)
-            => company != "BANK" && augments != null && Array.IndexOf(augments, "DOWNTURN_EXPLORER") >= 0;
+            => !string.IsNullOrEmpty(company) && augments != null && Array.IndexOf(augments, "DOWNTURN_EXPLORER") >= 0;
 
         public static string Category(string id)
         {
@@ -50,7 +50,6 @@ namespace BlackWhale.Shared
         }
         public static int ShareLimit(string[] augments, string company)
         {
-            if (company == "BANK") return Slots;
             if (augments?.Contains("MAJOR_SHAREHOLDER") == true) return 15;
             if (augments?.Contains("DOWNTURN_EXPLORER") == true) return DownturnShareLimit;
             if (company == "BIO" && augments?.Contains("BIO_RESEARCH") == true || company == "SPACE" && augments?.Contains("SPACE_PIONEER") == true) return 15;
@@ -93,11 +92,11 @@ namespace BlackWhale.Shared
                 case "SPACE_PIONEER": return "SPACE 주식을 최대 15주까지 보유할 수 있습니다.";
                 case "DOWNTURN_EXPLORER": return "하락에 투자하는 매도 전용 모드입니다. (기업당 최대 10주)\n수익·손실 2.5배 · 투자금 손실이 -50% 이상이면 강제 종료됩니다.";
                 case "DIVERSIFY": return "모든 기업 손실이 항상 40% 줄어듭니다.\n3개 이상 기업을 각 3주씩 8일 함께 보유하면 수익률 1.5배.";
-                case "LONG_TERM": return "한 기업을 연속 10일 이상 보유하면 수익률이 2배가 됩니다.\n(턴당 최대 2개 기업 적용 · BANK 제외)";
-                case "HIDDEN_LOSS_CONTROL": return "26~30일 히든 구간의 손실은 절반(0.5배), 수익은 2배가 됩니다.\n(모든 기업 적용 · BANK 제외)";
+                case "LONG_TERM": return "한 기업을 연속 10일 이상 보유하면 수익률이 2배가 됩니다.\n(턴당 최대 2개 기업 적용)";
+                case "HIDDEN_LOSS_CONTROL": return "26~30일 히든 구간의 손실은 절반(0.5배), 수익은 2배가 됩니다.\n(모든 기업 적용)";
                 case "CONCENTRATION": return "모든 기업의 개인 보유 한도를 12주로 높입니다.";
-                case "STEADY_BUY": return "서로 다른 날 3번 이상 나눠 사고 15일 이상 보유하면 수익률 3배.\n(턴당 최대 2개 기업 적용 · BANK 제외)";
-                case "HOLD_TO_END": return "20일 이상 보유하고 마지막 날(30일)까지 팔지 않으면 수익률 4배.\n(1개 기업 한정 적용 · BANK 제외)";
+                case "STEADY_BUY": return "서로 다른 날 3번 이상 나눠 사고 15일 이상 보유하면 수익률 3배.\n(턴당 최대 2개 기업 적용)";
+                case "HOLD_TO_END": return "20일 이상 보유하고 마지막 날(30일)까지 팔지 않으면 수익률 4배.\n(1개 기업 한정 적용)";
                 case LeverageRules.Id: return "원하는 1개 기업에 1회, 수익·손실 4배를 겁니다.\n투자금 손실이 -60% 이상이면 그 기업 투자가 강제 종료됩니다.";
                 default: return "";
             }

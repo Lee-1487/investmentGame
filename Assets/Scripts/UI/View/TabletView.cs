@@ -27,6 +27,7 @@ namespace BlackWhale.UI.View
         private GameClientController _c;
         private LobbyActions _lobby;
         private ProgressionPanel _features;
+        private GameSettingsPanel _settings;
         private Text _abilityLabel, _abilityTitle;
         private ClientStateStore Store => _c.Store;
 
@@ -263,6 +264,18 @@ namespace BlackWhale.UI.View
             // 결과 단계에서는 '전광판' 창(ProgressionPanel)이 자동으로 열려 화면 전체를 덮기 때문에, 연출을 화면(Screen) 안에 그리면 그 창 뒤에 가려진다.
             _fxLayer = UiKit.Rect(Root, "ResultFxLayer");
             UiKit.Stretch(_fxLayer, EdgeSize + 20, EdgeSize + 16, EdgeSize + 20, EdgeSize + 16);
+            var settingsLayer = UiKit.Rect(Root, "SettingsLayer");
+            UiKit.Stretch(settingsLayer);
+            var settingsCanvas = settingsLayer.gameObject.AddComponent<Canvas>();
+            settingsCanvas.overrideSorting = true;
+            settingsCanvas.sortingOrder = 1000;
+            settingsLayer.gameObject.AddComponent<GraphicRaycaster>();
+            var settingsButton = GameSettingsPanel.CreateSettingsButton(settingsLayer, () =>
+            {
+                if (_settings != null) return;
+                _settings = GameSettingsPanel.Create(settingsLayer, () => _settings = null, gameContinues: true);
+            });
+            UiKit.Place((RectTransform)settingsButton.transform, Vector2.one, Vector2.one, new Vector2(-8, -4), new Vector2(32, 32));
         }
 
         private RectTransform _fxLayer;
@@ -689,6 +702,7 @@ namespace BlackWhale.UI.View
 
         private void HandleChatHotkeys()
         {
+            if (_settings != null) return;
             if (_chatPanel == null || !_chatPanel.gameObject.activeInHierarchy) return;
             if (_chatClosedFrame == Time.frameCount) return;
             bool modalOpen = (_pauseOverlay != null && _pauseOverlay.gameObject.activeSelf)
@@ -990,7 +1004,7 @@ namespace BlackWhale.UI.View
             if (s == null || s.phase == Protocol.Lobby) return UiBgm.Track.Lobby;
             if (s.phase == Protocol.Info) return UiBgm.Track.Info;
             if (s.phase == Protocol.Investment || s.phase == Protocol.Reveal) return UiBgm.Track.Market;
-            return UiBgm.Track.None;
+            return UiBgm.Track.Info;
         }
 
         private void DetectNotifications()
@@ -1174,7 +1188,8 @@ namespace BlackWhale.UI.View
             bool currentBoard = board?.rows != null && board.rows.Length > 0 && Store.Public != null
                 && board.turn == Store.Public.turn && (Store.Public.phase == Protocol.Result || Store.Public.phase == Protocol.Ended);
             if (currentBoard && (!liveStock || !Store.Public.swapTurn || Store.Public.phase == Protocol.Ended))
-                return board.rows.OrderBy(r => r.rank).ThenBy(r => r.playerId)
+                return board.rows.Where(r => Store.Public.players == null || Store.Public.players.Any(p => p.playerId == r.playerId))
+                    .OrderBy(r => r.rank).ThenBy(r => r.playerId)
                     .Select(r => {
                         var owner = Store.Public.players?.FirstOrDefault(p => p.playerId == r.playerId);
                         return new RankRow { PlayerId = r.playerId, Name = LiveScreenModels.Name(Store.Public, r.playerId), Rank = r.rank,
@@ -1479,7 +1494,7 @@ namespace BlackWhale.UI.View
             HashSet<string> nextReady, HashSet<string> nextFailed, bool canBurst)
         {
             var holdings = portfolio?.holdings ?? new PortfolioHolding[0];
-            var active = holdings.Where(h => h.companyId != "BANK" && h.shares > 0).ToArray();
+            var active = holdings.Where(h => h.shares > 0).ToArray();
             var augmentName = UiKit.Label(row,
                 "<color=#B39C74><size=10>" + StockRules.Category(id) + "</size></color>\n<b>" + StockRules.Name(id) + "</b>",
                 12, Palette.Text, TextAnchor.MiddleLeft, FontStyle.Bold);
@@ -1585,7 +1600,7 @@ namespace BlackWhale.UI.View
 
             if (id == "MAJOR_SHAREHOLDER")
             {
-                var top = holdings.Where(h => h.companyId != "BANK" && (h.shares > 0 || h.majorShareholderBanked))
+                var top = holdings.Where(h => h.shares > 0 || h.majorShareholderBanked)
                     .OrderByDescending(h => h.shares > StockRules.PersonalLimit ? 2 : (h.majorShareholderBanked ? 1 : 0))
                     .ThenByDescending(h => h.shares)
                     .ThenBy(h => h.companyId)
@@ -1615,7 +1630,7 @@ namespace BlackWhale.UI.View
 
             if (id == "DIVERSIFY")
             {
-                int count = holdings.Count(h => h.companyId != "BANK" && Math.Abs(h.shares) >= StockRules.DiversifyMinShares);
+                int count = holdings.Count(h => Math.Abs(h.shares) >= StockRules.DiversifyMinShares);
                 int days = portfolio?.diversifyDays ?? 0;
                 bool ready = days >= StockRules.DiversifyTargetDays;
                 float prog = Mathf.Clamp01((float)days / StockRules.DiversifyTargetDays);
@@ -1638,14 +1653,14 @@ namespace BlackWhale.UI.View
                         "<b>26일차 대기</b>\n<size=10>D-" + leftDays + "일 · 0.5/2배</size>", 0);
                     return RowHeight();
                 }
-                var hiddenTargets = holdings.Where(h => h.companyId != "BANK" && (h.shares != 0 || h.estimatedAugmentBonus != 0))
+                var hiddenTargets = holdings.Where(h => h.shares != 0 || h.estimatedAugmentBonus != 0)
                     .OrderByDescending(h => Math.Abs(h.shares))
                     .ThenBy(h => h.companyId)
                     .ToArray();
                 if (hiddenTargets.Length == 0)
                 {
                     Emit(id + ":none", "ConditionProgress", 0f, false,
-                        "<b>HIDDEN " + curDay + "/30</b>\n<size=10>비은행 보유 시 발동</size>", 0);
+                        "<b>HIDDEN " + curDay + "/30</b>\n<size=10>종목 보유 시 발동</size>", 0);
                     return RowHeight();
                 }
                 for (int i = 0; i < hiddenTargets.Length; i++)
@@ -1660,9 +1675,9 @@ namespace BlackWhale.UI.View
             if (id == "DOWNTURN_EXPLORER")
             {
                 // 3개 기업 동시 매도 중 3번째가 강제 종료되어도 배너·경고가 누락/지연되지 않도록 전체 강제 종료 키를 먼저 등록한다
-                foreach (var liq in holdings.Where(h => h.companyId != "BANK" && h.shortLiquidated))
+                foreach (var liq in holdings.Where(h => h.shortLiquidated))
                     nextFailed.Add(id + ":liq:" + liq.companyId);
-                var shorts = holdings.Where(h => h.companyId != "BANK" && (h.activeShares < 0 || h.shortLiquidated))
+                var shorts = holdings.Where(h => h.activeShares < 0 || h.shortLiquidated)
                     .OrderByDescending(h => h.activeShares < 0 ? 1 : 0)
                     .ThenByDescending(h => -h.activeShares)
                     .ThenBy(h => h.companyId)
@@ -1782,7 +1797,7 @@ namespace BlackWhale.UI.View
         private static string AugmentProgressLine(string id, PortfolioHolding[] holdings, int processedDay)
         {
             var all = holdings ?? new PortfolioHolding[0];
-            var active = all.Where(h => h.companyId != "BANK" && h.shares > 0).ToArray();
+            var active = all.Where(h => h.shares > 0).ToArray();
             if (id == "STEADY_BUY")
             {
                 var rows = active.OrderByDescending(v => v.steadyBuyReady ? 1 : 0).ThenByDescending(v => v.shares).ThenByDescending(v => v.heldDays).ThenBy(v => v.companyId).Take(StockRules.SteadyBuyMaxCompanies).ToArray();
@@ -1805,15 +1820,15 @@ namespace BlackWhale.UI.View
             }
             if (id == "MAJOR_SHAREHOLDER")
             {
-                int maxShares = all.Where(h => h.companyId != "BANK").Select(h => h.shares).DefaultIfEmpty(0).Max();
+                int maxShares = all.Select(h => h.shares).DefaultIfEmpty(0).Max();
                 bool ready = maxShares > StockRules.PersonalLimit;
-                bool banked = all.Any(h => h.companyId != "BANK" && h.majorShareholderBanked);
+                bool banked = all.Any(h => h.majorShareholderBanked);
                 return "현재 최대 " + maxShares + "/15주"
                     + (ready ? " · 초과 " + (maxShares - StockRules.PersonalLimit) + "주 4배 발동 ✓" : banked ? " · 이전 초과분 4배 확보" : " · 10주 초과분 4배(15주 시 전체 2배)");
             }
             if (id == "DIVERSIFY")
             {
-                int count = all.Count(h => h.companyId != "BANK" && Math.Abs(h.shares) >= StockRules.DiversifyMinShares);
+                int count = all.Count(h => Math.Abs(h.shares) >= StockRules.DiversifyMinShares);
                 return "3주+ 보유 " + count + "/3기업 · 손실 -40%" + (count >= StockRules.DiversifyMinCompanies ? " · 8일 시 1.5배" : "");
             }
             if (id == "HIDDEN_LOSS_CONTROL")
@@ -1821,15 +1836,15 @@ namespace BlackWhale.UI.View
                 int curDay = Math.Min(30, Math.Max(1, processedDay + 1));
                 if (curDay < 26)
                     return "26일차 발동 대기 (D-" + (26 - curDay) + "일) · 26~30일 보유 종목 손실 0.5배 / 수익 2배";
-                var held = all.Where(h => h.companyId != "BANK" && (h.shares != 0 || h.estimatedAugmentBonus != 0)).ToArray();
+                var held = all.Where(h => h.shares != 0 || h.estimatedAugmentBonus != 0).ToArray();
                 if (held.Length == 0)
-                    return "HIDDEN 구간 (" + curDay + "/30일) · 비은행 종목 보유 시 적용";
+                    return "HIDDEN 구간 (" + curDay + "/30일) · 종목 보유 시 적용";
                 return "HIDDEN 구간 적용 중 (" + string.Join(", ", held.Select(h => h.companyId)) + ") ✓";
             }
             if (id == "DOWNTURN_EXPLORER")
             {
-                var shorts = all.Where(h => h.companyId != "BANK" && h.activeShares < 0).ToArray();
-                var liqs = all.Where(h => h.companyId != "BANK" && h.shortLiquidated).Select(h => h.companyId).ToArray();
+                var shorts = all.Where(h => h.activeShares < 0).ToArray();
+                var liqs = all.Where(h => h.shortLiquidated).Select(h => h.companyId).ToArray();
                 string liqText = liqs.Length > 0 ? " · <color=#FF6B6B>강제종료(" + string.Join(",", liqs) + ")</color>" : "";
                 return (shorts.Length == 0 ? "하락 매도 대기 (최대 10주 · 수익·손실 ×2.5 · 투자금 손실 -50% 종료)" : "매도 보유: " + string.Join(", ", shorts.Select(h => h.companyId + " " + (-h.activeShares) + "/10주"))) + liqText;
             }

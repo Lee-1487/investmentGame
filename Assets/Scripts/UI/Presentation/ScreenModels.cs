@@ -82,6 +82,7 @@ namespace BlackWhale.UI.Presentation
             foreach (var r in board.rows)
             {
                 if (r == null) continue;
+                if (state?.players != null && !state.players.Any(p => p.playerId == r.playerId)) continue;
                 var name = state?.players?.FirstOrDefault(p => p.playerId == r.playerId)?.displayName;
                 int prev = 0;
                 if (prevRanks != null && prevRanks.TryGetValue(r.playerId, out var pr)) prev = pr;

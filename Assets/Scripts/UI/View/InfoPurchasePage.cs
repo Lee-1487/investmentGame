@@ -350,7 +350,7 @@ namespace BlackWhale.UI.View
             if (CanPlan && !_selectInformation && (_entryDay.HasValue || plan.Intervals.Length < UiRules.MaxIntervalsPerCompany))
                 allowed = _entryDay.HasValue ? new Vector2Int(_entryDay.Value + 5, Math.Min(30, _entryDay.Value + 10)) : new Vector2Int(0, 25);
             _zoomChart.SetAllowed(allowed);
-            var zoomHolding = liveTrading && _zoomCompany != "BANK"
+            var zoomHolding = liveTrading
                 ? store.View?.portfolio?.holdings?.FirstOrDefault(h => h != null && h.companyId == _zoomCompany) : null;
             string zoomLiveInfo = liveTrading && zoomClose.HasValue
                 ? "  <size=16>" + (10000 + zoomClose.Value).ToString("N0") + "</size>"
@@ -413,7 +413,7 @@ namespace BlackWhale.UI.View
                 _zoomTitle.text += shortLiquidated
                     ? "   <size=14><color=#FF6B6B>● 강제 종료 (-50%) · 이번 턴 재매도 불가</color></size>"
                     : held > 0
-                        ? "   <size=14><color=#A08A66>● " + (_zoomCompany == "BANK" ? "예금" : "보유 " + held + "주") + " · 매매 가능</color></size>"
+                        ? "   <size=14><color=#A08A66>● 보유 " + held + "주 · 매매 가능</color></size>"
                         : held < 0
                             ? "   <size=14><color=#FF6B6B>● 매도 " + (-held) + "주 · 매매 가능</color></size>"
                             : shortMode
@@ -718,7 +718,7 @@ namespace BlackWhale.UI.View
             _border.transform.GetChild(0).GetComponent<RectTransform>().offsetMin = Vector2.one * (tradable ? 3f : 2f);
             _border.transform.GetChild(0).GetComponent<RectTransform>().offsetMax = -Vector2.one * (tradable ? 3f : 2f);
             _tradeBadge.gameObject.SetActive(tradable);
-            _tradeBadgeText.text = _companyId == "BANK" ? "예금 가능" : shares < 0 ? "매도 " + (-shares) + "주" : "내 " + shares + "주";
+            _tradeBadgeText.text = shares < 0 ? "매도 " + (-shares) + "주" : "내 " + shares + "주";
             _tradeShade.gameObject.SetActive(false);
             if (tradable) _seats.text = "";
         }

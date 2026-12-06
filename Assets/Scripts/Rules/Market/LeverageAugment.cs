@@ -46,7 +46,6 @@ namespace BlackWhale.Rules
             if (!stockPlayers.TryGetValue(context.PlayerId, out var p) || !p.Augments.Contains(LeverageRules.Id)) return new RuleResult("LEVERAGE_UNAVAILABLE");
             if (leverage.TryGetValue(context.PlayerId, out var existing) && (existing.Uses >= LeverageRules.MaxUses || existing.Turn == turn))
                 return new RuleResult("LEVERAGE_USED");
-            if (company == "BANK") return new RuleResult("LEVERAGE_BANK");
             if (company == null || !InvestmentRules.CompanyIds.Contains(company)) return new RuleResult("INVALID_COMPANY");
             int prevUses = existing?.Uses ?? 0;
             leverage[context.PlayerId] = new LeverageState { Uses = prevUses + 1, Turn = turn, Company = company, StartDay = ProcessedDay, Order = ++leverageSeq };

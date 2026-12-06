@@ -151,6 +151,11 @@ namespace BlackWhale.Network
                 {
                     string json = await WireFrame.Read(peer.Socket.GetStream(), stop.Token).ConfigureAwait(false);
                     ClientMessage message = codec.DecodeClient(json);
+                    if (message != null && message.type == "LEAVE")
+                    {
+                        Enqueue(() => room.Leave(connection));
+                        break;
+                    }
                     if (message == null || message.type != "COMMAND" || message.command == null)
                         throw new InvalidDataException("COMMAND required.");
                     lock (ingress)
@@ -304,5 +309,12 @@ namespace BlackWhale.Network
         }
         public void Dispose()
         { if (Interlocked.Exchange(ref disposed, 1) == 0) { stop.Cancel(); peer.Dispose(); } }
+
+        public void Leave()
+        {
+            if (Interlocked.Exchange(ref disposed, 1) != 0) return;
+            // Drain LEAVE before closing the socket; a transport failure remains reconnectable.
+            peer.SendAndClose(codec.EncodeClient(new ClientMessage { type = "LEAVE" }));
+        }
     }
 }

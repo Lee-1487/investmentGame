@@ -29,7 +29,7 @@ namespace BlackWhale.Flow
         private sealed class Member
         {
             public string Id, Name, Connection, Token;
-            public bool Ready, IsBot;
+            public bool Ready, IsBot, Left;
             public string BotDifficulty, BotPersonality;
             public double DisconnectedAt;
         }
@@ -261,6 +261,25 @@ namespace BlackWhale.Flow
                     if (PublicPicking && order[publicPickIndex] == member.Id) AutoPublicSelect(Now);
                     PublishState();
                 }
+            }
+        }
+
+        public void Leave(string connectionId)
+        {
+            lock (gate)
+            {
+                var member = members.Find(m => m.Connection == connectionId);
+                if (member == null) return;
+                if (member.Id == "P1") { End("HOST_DISCONNECTED"); return; }
+                if (phase == Protocol.Lobby) RemoveLobbyMember(member);
+                else
+                {
+                    // Keep the account for turn settlement, but release the public player entry.
+                    member.Left = true;
+                    Disconnect(connectionId);
+                    member.Token = "";
+                }
+                PublishState();
             }
         }
         public void Shutdown()
@@ -823,7 +842,7 @@ namespace BlackWhale.Flow
                 publicSelectionPlayerId = PublicPicking ? order[publicPickIndex] : "",
                 publicSelectionDeadlineAtServerSeconds = PublicPicking && TimedPhase ? publicPickEnd : 0,
                 publicInformation = WindowMode && turn > 0 ? WindowInfo.GetPublicInformation(Context()) : new PublicInformationChoice[0],
-                players = members.OrderBy(m => m.Id, StringComparer.Ordinal).Select(m => new Player { playerId = m.Id, displayName = m.Name,
+                players = members.Where(m => !m.Left).OrderBy(m => m.Id, StringComparer.Ordinal).Select(m => new Player { playerId = m.Id, displayName = m.Name,
                     connected = m.Connection != null, ready = m.Ready, isBot = m.IsBot, botDifficulty = m.BotDifficulty, botPersonality = m.BotPersonality,
                     augments = StockMode && turn > 0 ? Stock.GetPortfolio(m.Id).augments : Array.Empty<string>(),
                     augmentProgress = StockMode && turn > 0 ? Stock.GetPortfolio(m.Id).holdings : Array.Empty<PortfolioHolding>(),

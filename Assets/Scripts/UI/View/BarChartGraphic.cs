@@ -212,7 +212,7 @@ namespace BlackWhale.UI.View
         /// <summary>실시간 매매 중이면 진입가(평단가) 선과 현재가 선을 켜고, 아니면 끈다.</summary>
         public void ShowAverageEntry(PublicState state, PortfolioState portfolio, string companyId, bool revealed, int? currentCloseBps = null)
         {
-            bool live = !revealed && state?.stockSystem == true && state.phase == Protocol.Investment && companyId != "BANK";
+            bool live = !revealed && state?.stockSystem == true && state.phase == Protocol.Investment;
             var h = live
                 ? portfolio?.holdings?.FirstOrDefault(x => x != null && x.companyId == companyId && x.activeShares != 0 && x.entryDay >= 0) : null;
             int sign = h != null && h.activeShares < 0 ? -1 : 1;
