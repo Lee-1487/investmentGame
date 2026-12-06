@@ -1031,7 +1031,7 @@ namespace BlackWhale.UI.View
                 string id = slot.PlayerId;
                 bool aimable = attack != null && !string.IsNullOrEmpty(id) && id != _c.LocalPlayerId;
                 slot.SetSnipe(aimable, aimable && _snipeArmed == id, live ? SnipeRules.BlockedDaysLeft(s, id, day) : 0,
-                    attackName, live ? HalveRules.HitsThisTurn(s, id) : 0, live ? ReverseRules.DaysLeft(p, s, id) : 0);
+                    attackName, live ? HalveRules.HitsThisTurn(s, id) : 0);
             }
             // 뒤집기!는 공개 기록이 없으므로, 내 포트폴리오에 이번 턴 사용이 보이면 나에게만 성공을 알린다.
             if (live && p != null && p.reverseUsedTurn == s.turn && !string.IsNullOrEmpty(p.reverseTargetId) && _reverseAnnouncedTurn != s.turn)
@@ -1874,12 +1874,12 @@ namespace BlackWhale.UI.View
 
             if (id == ReverseRules.Id)
             {
+                // 발동 순간에만 연출을 보여 주고, 5일 동안 남은 일수를 계속 세지는 않는다.
                 bool usedNow = portfolio != null && Store.Public != null && portfolio.reverseUsedTurn == Store.Public.turn;
-                int left = ReverseRules.DaysLeft(portfolio, Store.Public, portfolio?.reverseTargetId);
                 string text = usedNow
-                    ? "<b>" + (portfolio.reverseTargetId ?? "") + (left > 0 ? " 뒤집는 중 " + left + "일" : " 뒤집기 끝") + "</b>\n<size=10>결과 화면에서 공개</size>"
+                    ? "<b>이번 턴 사용 완료</b>\n<size=10>결과 화면에서 공개</size>"
                     : "<b>사용 가능 1/1</b>\n<size=10>전광판 칸 두 번 클릭 · 몰래</size>";
-                Emit(id + (usedNow ? ":used:" + left : ":ready"), "ConditionProgress", usedNow ? left / (float)ReverseRules.Days : 1f, !usedNow || left > 0, text, 0);
+                Emit(id + (usedNow ? ":used" : ":ready"), "ConditionProgress", usedNow ? 0f : 1f, !usedNow, text, 0);
                 return RowHeight();
             }
             if (id == HalveRules.Id)
@@ -2480,7 +2480,6 @@ namespace BlackWhale.UI.View
         private string StatusBadge()
         {
             if (_blockedDays > 0) return "<color=#FF5A5A><b>매수 금지 " + _blockedDays + "일</b></color>";
-            if (_reverseDays > 0) return "<color=#C084FC><b>뒤집기 " + _reverseDays + "일 (몰래)</b></color>";
             if (_halvedHits > 0) return "<color=#FF5A5A><b>수익 반토막" + (_halvedHits > 1 ? " ×" + _halvedHits : "") + "</b></color>";
             return null;
         }
