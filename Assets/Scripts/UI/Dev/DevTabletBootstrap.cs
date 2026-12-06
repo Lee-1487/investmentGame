@@ -49,6 +49,7 @@ namespace BlackWhale.UI.Dev
         private Button augmentLabButton;
         private AugmentLabPanel augmentLab;
         private AugmentPracticeRound augmentPractice;
+        private GameSettingsPanel settingsPanel;
 
         // The story is shown before any room connection is created.
         private static readonly string[] PrologueCaptions =
@@ -292,6 +293,8 @@ namespace BlackWhale.UI.Dev
             var card = UiKit.Panel(connectionPanel, "ConnectionCard", Color.clear).rectTransform; // 내용 배치용(투명)
             connectionCard = card;
             UiKit.Place(card, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(640, 650));
+            var settingsButton = GameSettingsPanel.CreateSettingsButton(frame.transform, OpenSettings);
+            UiKit.Place((RectTransform)settingsButton.transform, Vector2.one, Vector2.one, new Vector2(-18, -18), new Vector2(44, 44));
             Label(card, "BLACK WHALE", 30, -26, 50, Palette.Accent);
             normalTab = UiKit.Button(card, "일반 플레이", 15, Palette.Accent, Color.white, () => SelectMode(false));
             normalTab.name = "NormalPlayTab";
@@ -324,6 +327,17 @@ namespace BlackWhale.UI.Dev
             UiKit.SetButton(normalTab, "일반 플레이", true, developer ? Palette.AccentSoft : Palette.Accent, developer ? Palette.Accent : Color.white);
             UiKit.SetButton(developerTab, "개발자", true, developer ? Palette.Accent : Palette.AccentSoft, developer ? Color.white : Palette.Accent);
             modeHint.text = ""; // 모드 안내 문구는 표시하지 않음
+        }
+
+        private void OpenSettings()
+        {
+            if (connecting || session != null || settingsPanel != null) return;
+            connectionPanel.gameObject.SetActive(false);
+            settingsPanel = GameSettingsPanel.Create(canvasRoot, () =>
+            {
+                settingsPanel = null;
+                if (!destroyed) connectionPanel.gameObject.SetActive(true);
+            });
         }
 
         private static Text Label(RectTransform parent, string text, int size, float y, float height, Color color)
@@ -563,7 +577,7 @@ namespace BlackWhale.UI.Dev
             session = null; lobby = null;
         }
 
-        private void OnDestroy() { destroyed = true; tutorial?.Close(); augmentPractice?.Close(); augmentLab?.Close(); Teardown(); }
+        private void OnDestroy() { destroyed = true; settingsPanel?.Close(); tutorial?.Close(); augmentPractice?.Close(); augmentLab?.Close(); Teardown(); }
 
         private static string HostAddresses()
         {

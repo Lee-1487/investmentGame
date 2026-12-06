@@ -17,8 +17,8 @@ namespace BlackWhale.UI.Presentation
         public const int TotalWeightBps = 10000;
         public static readonly int[] FirstCompanyWeightOptionsBps = { 5000, 6000, 7000 };
 
-        /// <summary>표시 순서: 위 3개(AI, SPACE, FOOD), 아래 3개(BANK, BIO, AUTO). REQ-005.</summary>
-        public static readonly string[] CompanyIds = { "AI", "SPACE", "FOOD", "BANK", "BIO", "AUTO" };
+        /// <summary>표시 순서: 위 AI/BIO/SPACE, 아래 BANK/FOOD/AUTO.</summary>
+        public static readonly string[] CompanyIds = { "AI", "BIO", "SPACE", "BANK", "FOOD", "AUTO" };
 
         /// <summary>기존 v2 규칙의 0일차 대비 변화율 상한(bps). 현재 차트의 표시 범위에는 사용하지 않는다.</summary>
         public static int AbsoluteChangeCapBps(string companyId)

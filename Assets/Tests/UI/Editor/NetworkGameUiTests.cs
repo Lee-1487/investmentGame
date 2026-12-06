@@ -28,6 +28,78 @@ namespace BlackWhale.UI.Tests
     public class NetworkGameUiTests
     {
         [Test]
+        public void BankShowsAverageEntryLineAndAllAugmentProgressLines()
+        {
+            var go = new GameObject("BankChartAvgEntryTest", typeof(RectTransform), typeof(CanvasRenderer), typeof(BarChartGraphic));
+            try
+            {
+                var chart = go.GetComponent<BarChartGraphic>();
+                var state = new PublicState { stockSystem = true, phase = Protocol.Investment };
+                var bankHolding = new PortfolioHolding
+                {
+                    companyId = "BANK", shares = 10, activeShares = 10,
+                    averageEntryBps = 350, entryDay = 12, buyDays = 2, heldDays = 14,
+                    steadyBuyReady = true, holdToEndReady = false, majorShareholderReady = false,
+                    liveReturnBps = 800, liveProfit = 2666667
+                };
+                var portfolio = new PortfolioState { processedDay = 26, holdings = new[] { bankHolding }, augments = new[] { "LONG_TERM" } };
+                chart.ShowAverageEntry(state, portfolio, "BANK", revealed: false, currentCloseBps: 750);
+
+                var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+                Assert.AreEqual(350, typeof(BarChartGraphic).GetField("_averageEntryBps", flags).GetValue(chart));
+                Assert.AreEqual(12, typeof(BarChartGraphic).GetField("_averageEntryDay", flags).GetValue(chart));
+                Assert.AreEqual(750, typeof(BarChartGraphic).GetField("_livePriceBps", flags).GetValue(chart));
+
+                var progressLine = typeof(TabletView).GetMethod("AugmentProgressLine", BindingFlags.Static | BindingFlags.NonPublic);
+                StringAssert.Contains("BANK", (string)progressLine.Invoke(null, new object[] { "LONG_TERM", portfolio.holdings, 26 }));
+                StringAssert.Contains("BANK", (string)progressLine.Invoke(null, new object[] { "STEADY_BUY", portfolio.holdings, 26 }));
+                StringAssert.Contains("BANK", (string)progressLine.Invoke(null, new object[] { "HOLD_TO_END", portfolio.holdings, 26 }));
+                StringAssert.Contains("10/15주", (string)progressLine.Invoke(null, new object[] { "MAJOR_SHAREHOLDER", portfolio.holdings, 26 }));
+                StringAssert.Contains("1/3기업", (string)progressLine.Invoke(null, new object[] { "DIVERSIFY", portfolio.holdings, 26 }));
+                StringAssert.Contains("BANK", (string)progressLine.Invoke(null, new object[] { "HIDDEN_LOSS_CONTROL", portfolio.holdings, 26 }));
+
+                var shortHolding = new PortfolioHolding { companyId = "BANK", shares = -7, activeShares = -7 };
+                StringAssert.Contains("BANK 7/7주", (string)progressLine.Invoke(null, new object[] { "DOWNTURN_EXPLORER", new[] { shortHolding }, 10 }));
+            }
+            finally { UnityEngine.Object.DestroyImmediate(go); }
+        }
+
+        [Test]
+        public void AugmentLabGroupsAugmentsByCategoryHierarchyIncludingItemPlaceholder()
+        {
+            var canvas = new GameObject("AugmentLabCategoryTest", typeof(RectTransform), typeof(Canvas));
+            try
+            {
+                var panel = AugmentLabPanel.Create((RectTransform)canvas.transform, null, null);
+                var content = panel.GetComponentsInChildren<Transform>(true).Single(t => t.name == "Content");
+                var names = Enumerable.Range(0, content.childCount).Select(i => content.GetChild(i).name).ToList();
+
+                int idxRisk = names.IndexOf("CategoryHeader_위험");
+                int idxLong = names.IndexOf("CategoryHeader_장기");
+                int idxDiv = names.IndexOf("CategoryHeader_분산");
+                int idxItem = names.IndexOf("CategoryHeader_아이템");
+                int idxItemEmpty = names.IndexOf("CategoryEmpty_아이템");
+
+                Assert.GreaterOrEqual(idxRisk, 0);
+                Assert.Greater(idxLong, idxRisk);
+                Assert.Greater(idxDiv, idxLong);
+                Assert.Greater(idxItem, idxDiv);
+                Assert.AreEqual(idxItem + 1, idxItemEmpty);
+
+                foreach (string id in StockRules.Augments)
+                {
+                    int rowIdx = names.IndexOf("AugmentRow_" + id);
+                    Assert.Greater(rowIdx, 0, "row exists for " + id);
+                    string cat = StockRules.Category(id);
+                    if (cat == StockRules.RiskCategory) Assert.That(rowIdx, Is.InRange(idxRisk + 1, idxLong - 1));
+                    else if (cat == StockRules.LongTermCategory) Assert.That(rowIdx, Is.InRange(idxLong + 1, idxDiv - 1));
+                    else if (cat == StockRules.DiversifyCategory) Assert.That(rowIdx, Is.InRange(idxDiv + 1, idxItem - 1));
+                }
+            }
+            finally { UnityEngine.Object.DestroyImmediate(canvas); }
+        }
+
+        [Test]
         public void ChatSubmissionPreservesKoreanImeCompositionWithoutDuplication()
         {
             // 1) 입력창 포커스 상태에서 마지막 한글 음절이 조합 중일 때(끝 위치)

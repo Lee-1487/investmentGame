@@ -325,7 +325,7 @@ namespace BlackWhale.UI.View
             card.TradableDot.sprite = UiKit.Pill; card.TradableDot.type = Image.Type.Simple; card.TradableDot.preserveAspect = true;
             UiKit.Place(card.TradableDot.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(6, -12), new Vector2(8, 8));
             card.TradableDot.gameObject.SetActive(false);
-            var chartRoot = UiKit.Rect(r, "TradeChart_" + id); UiKit.Stretch(chartRoot, 8, 53, 8, State.phase == Protocol.Investment ? (id == "BANK" ? 66 : 110) : State.phase != Protocol.Selection ? 8 : 54);
+            var chartRoot = UiKit.Rect(r, "TradeChart_" + id); UiKit.Stretch(chartRoot, 8, 53, 8, State.phase == Protocol.Investment ? 110 : State.phase != Protocol.Selection ? 8 : 54);
             card.Chart = chartRoot.gameObject.AddComponent<BarChartGraphic>(); card.Chart.SetInteractive(true);
             UiKit.Click(chartRoot.gameObject, () => OpenPlan?.Invoke(id));
             card.Shade = UiKit.Panel(r, "NotOwnedShade_" + id, new Color(0f, 0f, 0f, 0.66f), rounded: true);
@@ -442,9 +442,8 @@ namespace BlackWhale.UI.View
             .Sum(v => v.shares + v.reserved) ?? 0;
         private void BuildLiveControls(RectTransform parent, Card card, string id)
         {
-            if (id != "BANK")
             {
-                // [실험] 풀베팅: 하단 20칸 지분 막대 오른쪽 옆(종목명·차트·수익률 배지 가림 없음). 1번 클릭으로 즉시 발동.
+                // [실험] 풀베팅: 하단 지분 막대 오른쪽 옆(종목명·차트·수익률 배지 가림 없음). 1번 클릭으로 즉시 발동.
                 card.Leverage = UiKit.Button(parent, "레버리지 ×4", 10, Palette.Maroon, Palette.MaroonText, () =>
                 {
                     if (!LeverageRules.CanUse(State, Portfolio, id)) return;
