@@ -986,7 +986,7 @@ namespace BlackWhale.UI.View
         private const float SnipeArmSeconds = 3f;
         private string _snipeArmed, _snipeKey;
         private float _snipeArmedAt;
-        private int _lastSnipeCount, _snipeHintTurn, _reverseAnnouncedTurn;
+        private int _lastSnipeCount, _reverseAnnouncedTurn;
         private readonly HashSet<int> _seenSnipes = new HashSet<int>();
 
         /// <summary>지금 쓸 수 있는 저격류 증강: 저격!(SNIPE) 또는 반토막!(HALVE). 없으면 null.</summary>
@@ -1053,15 +1053,6 @@ namespace BlackWhale.UI.View
                 _snipeKey = key; _lastSnipeCount = count; _snipeArmed = null; _seenSnipes.Clear();
                 if (s.snipes != null) foreach (var old in s.snipes) if (old != null) _seenSnipes.Add(old.order);
                 return;
-            }
-            if (s.phase == Protocol.Investment && _snipeHintTurn != s.turn && ReadyAttack(s, Store.View?.portfolio) is string ready)
-            {
-                _snipeHintTurn = s.turn;
-                ShowBannerAlways(ready == HalveRules.Id
-                    ? "<color=#FF5A5A><b>반토막!</b></color> 사용 가능 · 왼쪽 전광판에서 상대 칸을 <b>두 번</b> 누르면 그 사람의 이번 턴 수익이 절반이 됩니다."
-                    : ready == ReverseRules.Id
-                    ? "<color=#C084FC><b>뒤집기!</b></color> 사용 가능 · 왼쪽 전광판에서 상대 칸을 <b>두 번</b> 누르면 그 뒤 " + ReverseRules.Days + "일 동안 그 사람의 수익이 손실로 뒤집힙니다. (상대는 모름)"
-                    : "<color=#FF5A5A><b>저격!</b></color> 사용 가능 · 왼쪽 전광판에서 상대 칸을 <b>두 번</b> 누르면 그 사람의 주식을 전부 강제 매도시킵니다.");
             }
             // 결과 단계에서 비밀(뒤집기) 기록이 중간 순서로 끼어들 수 있어서, 개수가 아니라 기록 번호로 새 것을 찾는다.
             var fresh = (s.snipes ?? new SnipeEvent[0]).Where(e => e != null && !_seenSnipes.Contains(e.order)).OrderBy(e => e.order).ToArray();
