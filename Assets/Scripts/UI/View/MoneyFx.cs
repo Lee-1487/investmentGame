@@ -140,7 +140,7 @@ namespace BlackWhale.UI.View
         private sealed class LossFlash : MonoBehaviour
         {
             public const float Seconds = 0.6f;
-            private const float ShakeSeconds = 0.35f, ShakePx = 18f, ShakeStep = 0.08f; // 흔들림 위치를 0.08초마다만 바꿈(덜 정신없게)
+            private const float ShakeSeconds = 0.25f, ShakePx = 4f, ShakeStep = 0.06f; // 버튼 오클릭 방지를 위해 미세 타격 진동만 적용
             private RawImage _raw;
             private RectTransform _shake;
             private Vector2 _home;

@@ -66,9 +66,9 @@ namespace BlackWhale.UI.State
 
         private static PortfolioHolding CopyHolding(PortfolioHolding s)
             => s == null ? null : new PortfolioHolding { companyId = s.companyId, shares = s.shares, activeShares = s.activeShares,
-                consecutiveTurns = s.consecutiveTurns, buyDays = s.buyDays, heldDays = s.heldDays,
-                steadyBuyReady = s.steadyBuyReady, holdToEndReady = s.holdToEndReady, estimatedAugmentBonus = s.estimatedAugmentBonus,
-                averageEntryBps = s.averageEntryBps, entryDay = s.entryDay };
+                consecutiveTurns = s.consecutiveTurns, buyDays = s.buyDays, heldDays = s.heldDays, totalHeldDays = s.totalHeldDays,
+                steadyBuyReady = s.steadyBuyReady, holdToEndReady = s.holdToEndReady, majorShareholderReady = s.majorShareholderReady, majorShareholderBanked = s.majorShareholderBanked, soldInTurn = s.soldInTurn,
+                estimatedAugmentBonus = s.estimatedAugmentBonus, liveReturnBps = s.liveReturnBps, liveProfit = s.liveProfit, averageEntryBps = s.averageEntryBps, entryDay = s.entryDay };
 
         public static PublicState Copy(PublicState s)
             => s == null ? null : new PublicState
@@ -101,7 +101,8 @@ namespace BlackWhale.UI.State
                 swapTurn = s.swapTurn, swapControllerIds = (string[])s.swapControllerIds?.Clone(), swapAccountIds = (string[])s.swapAccountIds?.Clone(),
                 swapTurns = (int[])s.swapTurns?.Clone(), swapBonusPercent = s.swapBonusPercent,
                 draw = DrawRules.Copy(s.draw),
-                leverageCount = s.leverageCount, liquidationCount = s.liquidationCount
+                leverageCount = s.leverageCount, liquidationCount = s.liquidationCount,
+                leverageCompanies = (string[])s.leverageCompanies?.Clone(), liquidatedCompanies = (string[])s.liquidatedCompanies?.Clone()
             };
 
         public static ReturnPoint Copy(ReturnPoint s)
@@ -154,10 +155,10 @@ namespace BlackWhale.UI.State
             capacity = s.capacity, usedSlots = s.usedSlots, informationDiscount = s.informationDiscount, draftSharesRemaining = s.draftSharesRemaining,
             augmentChosen = s.augmentChosen, priorityUsed = s.priorityUsed, concentrationCompany = s.concentrationCompany,
             realizedAugmentBonus = s.realizedAugmentBonus,
-            leverageTurn = s.leverageTurn, leverageStartDay = s.leverageStartDay, leverageReturnBps = s.leverageReturnBps,
+            leverageTurn = s.leverageTurn, leverageUses = s.leverageUses, leverageStartDay = s.leverageStartDay, leverageReturnBps = s.leverageReturnBps,
             leverageCompany = DrawRules.NullIfEmpty(s.leverageCompany), leverageLiquidated = s.leverageLiquidated,
             augments = (string[])s.augments?.Clone(), candidates = (string[])s.candidates?.Clone(),
-            candidateRerolled = (bool[])s.candidateRerolled?.Clone(), downturnEntries = s.downturnEntries,
+            candidateRerolled = (bool[])s.candidateRerolled?.Clone(), downturnEntries = s.downturnEntries, diversifyDays = s.diversifyDays,
             holdings = s.holdings?.Select(CopyHolding).ToArray(),
             insights = s.insights?.Select(v => new StockInsight { companyId = v.companyId, message = v.message, probabilityBps = v.probabilityBps }).ToArray() };
     }

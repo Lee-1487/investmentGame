@@ -1,6 +1,6 @@
 // NEXT-D01 일봉(캔들) 그래프(uGUI Graphic). 실제 주식 차트처럼 하루 = 봉 1개.
 // - 세로축 = 0일차 대비 %. 몸통은 시가(전날 종가)→종가(그날 값) 사이에 뜬다(0% 기준선에 붙지 않음).
-// - 양봉(종가>시가) 빨강, 음봉(종가<시가) 파랑, 보합은 가는 가로선. 색과 함께 툴팁의 '양봉/음봉' 문구로도 구분된다.
+// - 양봉(종가>시가) 초록, 음봉(종가<시가) 빨강, 보합은 가는 가로선. 색과 함께 툴팁의 '양봉/음봉' 문구로도 구분된다.
 // - 하루 값이 1개뿐이라 고가·저가가 없으므로 꼬리는 그리지 않는다(값을 지어내지 않음).
 // - 전날이 미열람이면 시가를 모르므로 종가 위치에 회색 표식만 그린다. 미열람 날짜는 칸 전체 음영(값 없음).
 // - 날짜 좌표는 DayAxis(31등분)를 쓰며, 같은 규칙으로 클릭 날짜를 계산한다(ChartPointerLayer).
@@ -19,8 +19,8 @@ namespace BlackWhale.UI.View
     [RequireComponent(typeof(CanvasRenderer))]
     public sealed class BarChartGraphic : MaskableGraphic
     {
-        public static readonly Color32 UpColor = new Color32(0xFF, 0x4D, 0x4F, 0xFF); // 상승 봉: 빨강(무채색 테마 예외, 검정 바탕용 밝은 빨강)
-        public static readonly Color32 DownColor = new Color32(0x3D, 0x8B, 0xFF, 0xFF); // 하락 봉: 파랑(무채색 테마 예외)
+        public static readonly Color32 UpColor = new Color32(0x22, 0xC5, 0x5E, 0xFF); // 상승 봉(양봉): 초록(해외주식·코인식)
+        public static readonly Color32 DownColor = new Color32(0xEF, 0x44, 0x44, 0xFF); // 하락 봉(음봉): 빨강
         public static readonly Color32 ZeroColor = new Color32(0xB0, 0x93, 0x6D, 0xFF);
         public static readonly Color32 FlatColor = new Color32(0xB0, 0x93, 0x6D, 0xFF);
         public static readonly Color32 UnknownOpenColor = new Color32(0x79, 0x65, 0x4B, 0xFF);
@@ -208,7 +208,7 @@ namespace BlackWhale.UI.View
         {
             bool live = !revealed && state?.stockSystem == true && state.phase == Protocol.Investment && companyId != "BANK";
             var h = live
-                ? portfolio?.holdings?.FirstOrDefault(x => x != null && x.companyId == companyId && x.activeShares > 0 && x.entryDay >= 0) : null;
+                ? portfolio?.holdings?.FirstOrDefault(x => x != null && x.companyId == companyId && x.activeShares != 0 && x.entryDay >= 0) : null;
             SetPriceLines(h?.averageEntryBps, h?.entryDay ?? 0, live ? currentCloseBps : null);
         }
 

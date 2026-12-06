@@ -101,7 +101,7 @@ namespace BlackWhale.UI.Dev
             var scaler = go.GetComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1280, 720);
-            scaler.matchWidthOrHeight = 0.5f;
+            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand; // 모든 모니터·노트북·TV 비율에서 최소 1280×720 보장(채팅·카드 찌그러짐 방지)
             canvasRoot = (RectTransform)go.transform;
             BuildConnectionScreen();
             BuildPrologueScreen();

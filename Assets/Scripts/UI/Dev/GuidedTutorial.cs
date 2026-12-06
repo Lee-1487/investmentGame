@@ -113,7 +113,7 @@ namespace BlackWhale.UI.Dev
                 () => Portfolio?.candidates?[0] != initialCandidate, () => initialCandidate = Portfolio.candidates[0]);
             Add("이 증강 선택", "가리키는 <b>‘이 증강 선택’</b>을 눌러 실제로 획득해 보세요. 선택하면 정보 탐색으로 넘어갑니다. <color=#CC9966>4라운드에 새 증강을 고르면 기존 증강은 사라집니다.</color>", () => First("ChooseAugment_"), () => Phase == Protocol.Info);
             Add("정보 탐색은 60초", "이 타이머가 단계의 남은 시간입니다. 정보 탐색은 <b>60초</b>이며, 전원이 ‘완료’를 누르면 일찍 끝납니다. 튜토리얼에서는 설명을 읽는 동안 <color=#D9C7A0>연습 시간이 멈춥니다.</color>", () => Find("Timer"));
-            Add("일봉 그래프의 원리", "가로축은 날짜, 세로축은 <b>0일차 대비 수익률</b>입니다. <color=#FF8888>빨간 봉은 전날보다 상승</color>, <color=#8888FF>파란 봉은 하락</color>입니다. <color=#666666>음영 칸은 아직 모르는 날짜</color>입니다.", () => Chart("Card_AI"));
+            Add("일봉 그래프의 원리", "가로축은 날짜, 세로축은 <b>0일차 대비 수익률</b>입니다. <color=#5CD17A>초록 봉은 전날보다 상승</color>, <color=#FF5A5A>빨간 봉은 하락</color>입니다. <color=#666666>음영 칸은 아직 모르는 날짜</color>입니다.", () => Chart("Card_AI"));
             Add("정보와 코인", "공개된 날짜는 모두가 볼 수 있지만, <b>코인으로 산 추가 정보는 나만 봅니다.</b> 새 정보 하루는 <color=#D9C7A0>1코인</color>입니다. 투자 자산과 코인은 <b>별도</b>이며 정보 구매로 투자 원금이 줄어들지 않습니다.", () => Find("HeaderCoinBadge"));
             Add("차트 확대하기", "AI 카드의 <b>‘확대하기’</b>를 눌러보세요. 같은 실제 차트를 크게 보면서 일별 값과 정보 구매 버튼을 확인할 수 있습니다.", () => Within("Card_AI", "Expand_AI"), () => ZoomOpen);
             Add("확대 차트와 HIDDEN", "봉이나 날짜에 마우스를 올리면 해당 날짜의 값을 확인할 수 있습니다. <color=#CC9966><b>26~30일은 HIDDEN으로 미리 구매할 수 없습니다.</b></color> BANK 차트는 전체 공개됩니다.", () => Find("ZoomChart_AI"), requiresZoom: true);
@@ -126,7 +126,7 @@ namespace BlackWhale.UI.Dev
             Add("보유량과 잔여 물량", "기업 카드의 20칸 막대에서 내 보유량과 시장 잔여 주식을 확인할 수 있습니다. 기본 기업당 <color=#D9C7A0>개인 한도 10주</color>, 시장 전체 <color=#D9C7A0>20주</color>, 주식·예금 합계 <color=#D9C7A0>30칸</color>입니다. 증강에 따라 개인 한도가 달라집니다.", () => Find("ShareCard_AI"));
             Add("실제 매수", "AI의 <b>‘매수’</b>를 눌러보세요. 1주를 실제 연습 계좌에 매수합니다. <color=#D9C7A0>‘모두 매수’는 지금 살 수 있는 최대 수량</color>을 삽니다.", () => Find("LiveOrder_AI_1"), () => Shares("AI") > 0);
             Add("보유한 날의 변동", "이제 실제 시간이 흐릅니다. <b>2초마다 하루가 마감</b>되며 차트와 총자산이 바뀝니다. 보유한 날의 변동 %p가 반영되므로 수익이 나거나 손실이 날 수 있습니다. <color=#D9C7A0>실선은 매수</color>, 점선은 매도 표시입니다.", () => Chart("ShareCard_AI"), () => Portfolio.processedDay >= 2, speed: 1);
-            Add("실제 매도", "AI의 <b>‘모두 매도’</b>를 눌러보세요. 해당 기업만 전량 매도하고 다른 기업은 유지됩니다. ‘매도’는 1주씩 팝니다. <color=#D9C7A0>매도하면 보유 칸과 시장 잔여 물량이 다시 늘어납니다.</color>", () => Find("LiveOrder_AI_3"), () => Shares("AI") == 0);
+            Add("실제 청산", "AI의 <b>‘모두 청산’</b>을 눌러보세요. 해당 기업만 전량 청산하고 다른 기업은 유지됩니다. ‘청산’은 주문 수량만 정리합니다. <color=#D9C7A0>청산하면 보유 칸과 시장 잔여 물량이 다시 늘어납니다.</color>", () => Find("LiveOrder_AI_3"), () => Shares("AI") == 0);
             Add("현금과 BANK 예금", "BANK의 <b>‘모두 매수’</b>를 눌러 빈 칸을 예금해 보세요. 아무것도 사지 않은 칸은 <b>현금 대기 상태</b>입니다. <color=#CC9966>BANK 수익은 BANK를 직접 매수한 칸에서만 발생합니다.</color>", () => Find("LiveOrder_BANK_0"), () => Shares("BANK") > 0);
             Add("30일차까지 진행", "30일차가 마감되면 <b>자동으로 시장을 공개</b>합니다. <color=#CC9966>‘실시간 매매 중’은 상태 표시이며 조기 마감 버튼이 아닙니다.</color> 남은 날짜는 연습에서 6배속으로 진행합니다.", () => Find("Timer"), () => Phase == Protocol.Reveal, speed: 6);
             Add("전체 시장 공개", "이제 <color=#D9C7A0>HIDDEN을 포함한 전체 차트가 공개</color>되었습니다. 참가자 색상별 매수·매도 구간을 비교하세요. 공개 단계에서는 새 거래를 할 수 없고, <color=#CC9966>차트 구간 수익률은 증강 적용 전 값</color>입니다.", () => Chart("Card_AI"));

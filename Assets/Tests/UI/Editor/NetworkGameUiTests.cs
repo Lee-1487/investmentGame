@@ -302,20 +302,20 @@ namespace BlackWhale.UI.Tests
                 Assert.IsTrue(rows.All(r => ((RectTransform)r.transform).rect.height > 0f), "all augment rows have positive height");
                 Assert.IsNotNull(lab.GetComponentsInChildren<RectTransform>().Single(t => t.name == "AugmentEffectBox"));
 
-                lab.GetComponentsInChildren<Button>().Single(b => b.name == "AugmentRow_SPACE_PIONEER").onClick.Invoke();
+                lab.GetComponentsInChildren<Button>().Single(b => b.name == "AugmentRow_MAJOR_SHAREHOLDER").onClick.Invoke();
                 yield return null;
                 lab.GetComponentsInChildren<Button>().Single(b => b.name == "TabEdit").onClick.Invoke();
                 yield return null;
                 var inputs = lab.GetComponentsInChildren<InputField>();
-                inputs[1].text = "테스트 우주 개척자";
+                inputs[1].text = "테스트 대주주";
                 lab.GetComponentsInChildren<Button>().Single(b => b.name == "SaveAugmentEdit").onClick.Invoke();
                 yield return null;
-                Assert.AreEqual("테스트 우주 개척자", StockRules.Name("SPACE_PIONEER"));
+                Assert.AreEqual("테스트 대주주", StockRules.Name("MAJOR_SHAREHOLDER"));
                 lab.GetComponentsInChildren<Button>().Single(b => b.name == "TabEdit").onClick.Invoke();
                 yield return null;
                 lab.GetComponentsInChildren<Button>().Single(b => b.name == "ResetAugmentEdit").onClick.Invoke();
                 yield return null;
-                Assert.AreEqual("우주 개척자", StockRules.Name("SPACE_PIONEER"));
+                Assert.AreEqual("대주주", StockRules.Name("MAJOR_SHAREHOLDER"));
 
                 lab.GetComponentsInChildren<Button>().Single(b => b.name == "TabDetail").onClick.Invoke();
                 yield return null;
@@ -324,7 +324,7 @@ namespace BlackWhale.UI.Tests
                 var practice = ui.GetComponentInChildren<AugmentPracticeRound>();
                 Assert.IsNotNull(practice, "practice round launches for selected augment");
                 Assert.IsNotNull(practice.GetComponentInChildren<TabletView>(), "uses the real game view");
-                var augmentRow = practice.GetComponentsInChildren<RectTransform>().Single(t => t.name == "Augment_SPACE_PIONEER");
+                var augmentRow = practice.GetComponentsInChildren<RectTransform>().Single(t => t.name == "Augment_MAJOR_SHAREHOLDER");
                 Assert.IsNotNull(augmentRow.GetComponentsInChildren<Image>().FirstOrDefault(img => img.name == "GaugeFill"), "all augments display radial progress gauge");
                 practice.GetComponentsInChildren<Button>().Single(b => b.name == "ClosePracticeRound").onClick.Invoke();
                 yield return null;
@@ -338,8 +338,8 @@ namespace BlackWhale.UI.Tests
             }
             finally
             {
-                StockRules.ClearOverrides("SPACE_PIONEER");
-                AugmentArtwork.ClearImageOverride("SPACE_PIONEER");
+                StockRules.ClearOverrides("MAJOR_SHAREHOLDER");
+                AugmentArtwork.ClearImageOverride("MAJOR_SHAREHOLDER");
                 UnityEngine.Object.DestroyImmediate(ui.gameObject);
             }
         }
@@ -355,7 +355,7 @@ namespace BlackWhale.UI.Tests
             {
                 client.Receive(new ServerMessage { type = "WELCOME", session = new Session { playerId = "P1" } });
                 var state = new PublicState { turn = 1, stockSystem = true, phase = StockRules.AugmentPhase, phaseEndsAtServerSeconds = 20 };
-                var portfolio = new PortfolioState { augments = Array.Empty<string>(), candidates = new[] { "CONCENTRATION", "LONG_TERM", "DOWNTURN_EXPLORER" }, candidateRerolled = new bool[3] };
+                var portfolio = new PortfolioState { augments = Array.Empty<string>(), candidates = new[] { "MAJOR_SHAREHOLDER", "LONG_TERM", "DOWNTURN_EXPLORER" }, candidateRerolled = new bool[3] };
                 var view = new PlayerView { turn = 1, phase = StockRules.AugmentPhase, recipientPlayerId = "P1", portfolio = portfolio };
                 client.Receive(new ServerMessage { type = "PUBLIC_STATE", state = state });
                 client.Receive(new ServerMessage { type = "PLAYER_VIEW", playerView = view });
@@ -365,19 +365,19 @@ namespace BlackWhale.UI.Tests
                 Assert.AreEqual(3, root.GetComponentsInChildren<Button>().Count(b => b.name.StartsWith("RerollAugment_")));
                 foreach (string category in new[] { "(위험)", "(장기)", "(분산)" })
                     Assert.IsTrue(root.GetComponentsInChildren<Text>().Any(t => t.text == category), "category is displayed above each card");
-                root.GetComponentsInChildren<Button>().Single(b => b.name == "RerollAugment_CONCENTRATION").onClick.Invoke();
+                root.GetComponentsInChildren<Button>().Single(b => b.name == "RerollAugment_MAJOR_SHAREHOLDER").onClick.Invoke();
                 Assert.AreEqual(StockRules.Reroll, client.Sent.Last().type);
-                Assert.AreEqual("CONCENTRATION", client.Sent.Last().payload.augmentId);
+                Assert.AreEqual("MAJOR_SHAREHOLDER", client.Sent.Last().payload.augmentId);
                 int sent = client.Sent.Count;
                 controller.ChooseAugment("LONG_TERM"); controller.RerollAugment("LONG_TERM");
                 Assert.AreEqual(sent, client.Sent.Count, "selection waits for the pending reroll result");
                 var request = client.Sent.Last();
-                portfolio.candidates[0] = "BIO_RESEARCH"; portfolio.candidateRerolled[0] = true;
+                portfolio.candidates[0] = LeverageRules.Id; portfolio.candidateRerolled[0] = true;
                 client.Receive(new ServerMessage { type = "PLAYER_VIEW", playerView = view });
                 client.Receive(new ServerMessage { type = "COMMAND_RESULT", response = new CommandResult {
                     type = StockRules.Reroll + "_RESULT", requestId = request.requestId, turn = 1, success = true } });
                 UiKit.Clear(root); page.Build();
-                Assert.IsFalse(root.GetComponentsInChildren<Button>().Single(b => b.name == "RerollAugment_BIO_RESEARCH").interactable);
+                Assert.IsFalse(root.GetComponentsInChildren<Button>().Single(b => b.name == "RerollAugment_" + LeverageRules.Id).interactable);
                 Assert.IsTrue(root.GetComponentsInChildren<Button>().Single(b => b.name == "RerollAugment_LONG_TERM").interactable);
                 Assert.AreEqual(20, state.phaseEndsAtServerSeconds);
                 yield return new WaitForSecondsRealtime(0.9f); Canvas.ForceUpdateCanvases();
@@ -818,14 +818,14 @@ namespace BlackWhale.UI.Tests
                 Assert.AreEqual(10, units.Count(i => i.color == Palette.Player("P1")));
                 Assert.AreEqual(4, units.Count(i => i.color == Palette.Player("P2")));
                 Assert.IsNull(inventory.GetComponentInChildren<Slider>(), "live inventory is a display; order buttons control trading");
-                Assert.IsFalse(canvas.GetComponentsInChildren<Text>().Any(t => t.name == "ShareOwners_AI"), "remaining shares and per-player share count text are removed");
+                Assert.IsTrue(canvas.GetComponentsInChildren<Text>().Any(t => t.name == "ShareOwners_AI"), "remaining supply and player positions stay visible");
                 Assert.AreNotEqual(BarChartGraphic.BandColor, BarChartGraphic.CurrentDayColor, "current day highlight uses a distinct color from reserved bands");
                 Assert.AreNotEqual(BarChartGraphic.BandEdgeColor, BarChartGraphic.CurrentDayEdgeColor, "current day outline uses a distinct color from reserved bands");
                 var chart = canvas.GetComponentsInChildren<RectTransform>().Single(r => r.name == "TradeChart_AI");
                 var controls = canvas.GetComponentsInChildren<RectTransform>().Single(r => r.name == "LiveOrders_AI");
-                Assert.AreEqual(4, controls.GetComponentsInChildren<Button>().Length, "only the four trade buttons remain");
-                Assert.IsFalse(controls.GetComponentsInChildren<Button>().Any(b => b.name == "LiveOrder_AI_4" || b.name == "LiveOrder_AI_5"), "plus and minus buttons are removed");
-                Assert.IsFalse(controls.GetComponentsInChildren<Text>().Any(t => t.text.Contains("매수 가능") || t.text.Contains("주문")), "position summary text is removed");
+                Assert.AreEqual(6, controls.GetComponentsInChildren<Button>().Length, "four trade buttons and two quantity buttons remain");
+                Assert.IsTrue(controls.GetComponentsInChildren<Button>().Any(b => b.name == "LiveOrder_AI_5"), "quantity can be increased");
+                Assert.IsTrue(controls.GetComponentsInChildren<Text>().Any(t => t.text.Contains("주문")), "order quantity stays visible");
                 Assert.GreaterOrEqual(chart.offsetMin.y, inventory.offsetMax.y, "the chart leaves room for inventory");
                 Assert.Greater(inventory.offsetMin.y - 17, controls.offsetMax.y, "inventory marks clear the order buttons");
                 Assert.IsTrue(canvas.GetComponentsInChildren<Button>().Single(b => b.name == "LiveOrder_FOOD_0").interactable);
@@ -861,10 +861,10 @@ namespace BlackWhale.UI.Tests
                 Assert.AreEqual(14, Field<int?>(liveChart, "_trendThroughDay"));
                 Assert.AreEqual(new Vector2Int(4, 9), Field<Vector2Int?>(liveChart, "_informationRange"), "current day does not replace the user's selected range");
                 Assert.IsFalse(canvas.GetComponentsInChildren<Text>().Any(t => t.name == "CurrentDayLabel"), "day labels must not cover charts");
-                Assert.IsFalse(Field<Queue<string>>(tablet, "_bannerQueue").Any(m => m.Contains("지난 일차")), "pending notices expire when the day advances");
-                Assert.AreEqual("", Field<Text>(tablet, "_bannerText").text, "the previous visible notice expires immediately");
+                Assert.IsTrue(Field<Queue<string>>(tablet, "_bannerQueue").Any(m => m.Contains("지난 일차")), "day changes preserve pending notices");
+                Assert.IsFalse(Field<Text>(tablet, "_bannerText").text.Contains("14일차"), "day changes do not create banner spam");
                 yield return null;
-                StringAssert.Contains("14일차", Field<Text>(tablet, "_bannerText").text);
+                Assert.IsFalse(Field<Text>(tablet, "_bannerText").text.Contains("14일차"));
                 tablet.ShowBanner("같은 일차의 안내");
                 client.Receive(new ServerMessage { type = "PLAYER_VIEW", playerView = view });
                 Assert.IsTrue(Field<Queue<string>>(tablet, "_bannerQueue").Contains("같은 일차의 안내"), "same-day refreshes preserve pending notices");

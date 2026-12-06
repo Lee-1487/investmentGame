@@ -266,7 +266,7 @@ namespace BlackWhale.Tests
                 new BotPolicy(BotDifficulty.Easy).CompetitionNoise > new BotPolicy(BotDifficulty.Hard).CompetitionNoise, "skill noise decreases with difficulty");
             var stockView = new PlayerView { turn = 1, recipientPlayerId = "P2", companies = new[] { "AI", "BIO", "SPACE", "FOOD", "AUTO", "BANK" }
                 .Select(id => new VisibleCompany { companyId = id }).ToArray(), portfolio = new PortfolioState {
-                    candidates = new[] { "HIDDEN_LOSS_CONTROL", "BIO_RESEARCH", "DIVERSIFY" }, holdings = new[] { "AI", "BIO", "SPACE", "FOOD", "AUTO", "BANK" }
+                    candidates = new[] { "HIDDEN_LOSS_CONTROL", "MAJOR_SHAREHOLDER", "DIVERSIFY" }, holdings = new[] { "AI", "BIO", "SPACE", "FOOD", "AUTO", "BANK" }
                         .Select(id => new PortfolioHolding { companyId = id }).ToArray() } };
             var stockState = new PublicState { shareMarket = stockView.companies.Select(c => new CompanyShareState {
                 companyId = c.companyId, owners = Array.Empty<ShareOwner>() }).ToArray() };
@@ -275,7 +275,7 @@ namespace BlackWhale.Tests
             var strategic = new InformationBotStrategy(31, new BotPolicy(BotDifficulty.Hard, BotPersonality.Strategic));
             Check(new[] { "AI", "BIO", "SPACE" }.Contains(adventure.RankStockCompanies(stockView, stockState)[0]), "adventurous sector preference");
             Check(new[] { "FOOD", "AUTO" }.Contains(stable.RankStockCompanies(stockView, stockState)[0]), "stable sector preference");
-            Check(adventure.SelectAugment(stockView) == "BIO_RESEARCH" && stable.SelectAugment(stockView) == "HIDDEN_LOSS_CONTROL" &&
+            Check(adventure.SelectAugment(stockView) == "MAJOR_SHAREHOLDER" && stable.SelectAugment(stockView) == "HIDDEN_LOSS_CONTROL" &&
                 strategic.SelectAugment(stockView) == "DIVERSIFY", "personality aligned augments");
             int waiting = adventure.StockTarget(stockView, stockState, "AI", 0);
             Check(waiting == 0 && adventure.StockTarget(stockView, stockState, "AI", 0) == waiting, "reaction delay is sampled once per day");

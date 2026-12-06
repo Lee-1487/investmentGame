@@ -353,8 +353,8 @@ namespace BlackWhale.UI.View
                 ? store.View?.portfolio?.holdings?.FirstOrDefault(h => h != null && h.companyId == _zoomCompany) : null;
             string zoomLiveInfo = liveTrading && zoomClose.HasValue
                 ? "  <size=16>" + (10000 + zoomClose.Value).ToString("N0") + "</size>"
-                  + (zoomHolding != null && zoomHolding.activeShares > 0
-                      ? "  <size=16>" + BarChartGraphic.FormatUnrealizedReturn(zoomClose.Value - zoomHolding.averageEntryBps) + "</size>"
+                  + (zoomHolding != null && zoomHolding.activeShares != 0
+                      ? "  <size=16>" + BarChartGraphic.FormatUnrealizedReturn((zoomClose.Value - zoomHolding.averageEntryBps) * Math.Sign(zoomHolding.activeShares)) + "</size>"
                       : "")
                 : "";
             _zoomTitle.text = CompanyCatalog.Get(_zoomCompany).DisplayName + " · " + _zoomCompany + zoomLiveInfo + "  <size=13>"
@@ -388,7 +388,7 @@ namespace BlackWhale.UI.View
                     if (CanPlan)
                     {
                         int entry = interval.entryDay, exit = interval.exitDay;
-                        var remove = UiKit.Button(row, "예약 취소", 12, Palette.Card, Palette.Up, () => CancelReservation(index, entry, exit));
+                        var remove = UiKit.Button(row, "예약 취소", 12, Palette.Card, Palette.Bad, () => CancelReservation(index, entry, exit));
                         remove.name = "RemovePlan_" + i;
                         UiKit.Place((RectTransform)remove.transform, new Vector2(1, .5f), new Vector2(1, .5f), Vector2.zero, new Vector2(76, 28));
                     }
@@ -550,6 +550,9 @@ namespace BlackWhale.UI.View
                     : (state.lobbySettings?.daySeconds ?? StockRules.DaySeconds) + "초마다 하루가 공개됩니다. 현재 " + (StockRules.CurrentDay(state, v?.portfolio) ?? 0) + "일차\n"
                     : "")  // 정보 구매 창 아래 안내 문구는 표시하지 않음
                     + string.Join(" / ", (v?.portfolio?.insights ?? Array.Empty<StockInsight>()).Select(i => i.companyId + " 이벤트 성공 가능성 " + DisplayFormat.Percent(i.probabilityBps, false)));
+            bool hasHistoryText = windows && !string.IsNullOrWhiteSpace(_publicHistory.text);
+            _publicHistory.gameObject.SetActive(hasHistoryText);
+            UiKit.Stretch(_grid, 0, hasHistoryText ? 76 : 34, 0, 0);
             foreach (var card in _cards) card.Refresh();
             if (_zoomCompany != null)
             {

@@ -21,7 +21,7 @@ namespace BlackWhale.UI.Presentation
         Down      // 음수
     }
 
-    /// <summary>봉 방향(시가→종가). 한국 증권 관례: 양봉 빨강, 음봉 파랑.</summary>
+    /// <summary>봉 방향(시가→종가). 해외주식·코인 관례: 양봉 초록, 음봉 빨강.</summary>
     public enum CandleMove
     {
         Unknown,  // 시가(전날 값)를 모름 — 종가 표식만

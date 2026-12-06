@@ -40,6 +40,8 @@ namespace BlackWhale.Shared
         public int[] drawing;
         /// <summary>[실험] 그리기 턴 투표: 고른 그림 이름(A~D).</summary>
         public string drawLabel;
+        /// <summary>실시간 경쟁 채팅 및 퀵 리액션 문구(최대 40자).</summary>
+        public string chatText;
     }
     [Serializable] public sealed class LobbySettings
     {
@@ -132,8 +134,9 @@ namespace BlackWhale.Shared
         public int swapBonusPercent;
         /// <summary>[실험] 그리기 턴 상태. 그리기 턴이 아니면 active = false.</summary>
         public DrawTurnState draw;
-        /// <summary>[실험] 풀베팅: 이번 턴에 레버리지를 건 사람 수, 강제 청산된 사람 수(누구인지는 숨김).</summary>
+        /// <summary>[실험] 풀베팅: 이번 턴에 레버리지를 건 사람 수/기업 목록, 강제 청산된 사람 수/기업 목록(누구인지는 숨김).</summary>
         public int leverageCount, liquidationCount;
+        public string[] leverageCompanies, liquidatedCompanies;
     }
     [Serializable] public sealed class VisibleBundle
     {
@@ -245,6 +248,11 @@ namespace BlackWhale.Shared
     {
         public string playerId, reconnectToken;
     }
+    [Serializable] public sealed class ChatMessage
+    {
+        public string playerId, text;
+        public double serverSeconds;
+    }
     [Serializable] public sealed class ServerMessage
     {
         public string type, errorCode;
@@ -255,6 +263,7 @@ namespace BlackWhale.Shared
         public Scoreboard scoreboard;
         public RevealedCompany[] revealedMarket;
         public HistorySnapshot history;
+        public ChatMessage chat;
     }
     [Serializable] public sealed class ClientMessage
     {

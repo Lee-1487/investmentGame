@@ -91,10 +91,10 @@ namespace BlackWhale.Bots
         public string SelectAugment(PlayerView view)
         {
             string[] preference = Policy.Personality == BotPersonality.Adventurous
-                ? new[] { "BIO_RESEARCH", LeverageRules.Id, "SPACE_PIONEER", "CONCENTRATION", "LONG_TERM", "STEADY_BUY", "HOLD_TO_END", "ANALYST", "HIDDEN_LOSS_CONTROL", "DIVERSIFY", "DOWNTURN_EXPLORER", "CASH_INTEREST" }
+                ? new[] { "MAJOR_SHAREHOLDER", LeverageRules.Id, "HOLD_TO_END", "STEADY_BUY", "LONG_TERM", "HIDDEN_LOSS_CONTROL", "DOWNTURN_EXPLORER", "DIVERSIFY" }
                 : Policy.Personality == BotPersonality.Stable
-                ? new[] { "CASH_INTEREST", "HIDDEN_LOSS_CONTROL", "DIVERSIFY", "DOWNTURN_EXPLORER", "LONG_TERM", "STEADY_BUY", "HOLD_TO_END", "ANALYST", "CONCENTRATION", "BIO_RESEARCH", "SPACE_PIONEER", LeverageRules.Id }
-                : new[] { "ANALYST", "DIVERSIFY", "DOWNTURN_EXPLORER", "LONG_TERM", "STEADY_BUY", LeverageRules.Id, "HOLD_TO_END", "CONCENTRATION", "HIDDEN_LOSS_CONTROL", "BIO_RESEARCH", "SPACE_PIONEER", "CASH_INTEREST" };
+                ? new[] { "HIDDEN_LOSS_CONTROL", "DIVERSIFY", "LONG_TERM", "DOWNTURN_EXPLORER", "STEADY_BUY", "HOLD_TO_END", "MAJOR_SHAREHOLDER", LeverageRules.Id }
+                : new[] { "DIVERSIFY", "DOWNTURN_EXPLORER", "LONG_TERM", "STEADY_BUY", "MAJOR_SHAREHOLDER", LeverageRules.Id, "HOLD_TO_END", "HIDDEN_LOSS_CONTROL" };
             if (LeverageRules.Preview && view.portfolio.candidates.Contains(LeverageRules.Id)) return LeverageRules.Id; // 녹화용
             return preference.FirstOrDefault(id => view.portfolio.candidates.Contains(id)) ?? view.portfolio.candidates.FirstOrDefault();
         }

@@ -73,6 +73,10 @@ namespace BlackWhale.UI.State
         public event Action<ClientError> ErrorReceived;
         /// <summary>시간 초과로 서버가 대신 처리한 행동(자동 선택·기본 주문). 인자 = 결과 type.</summary>
         public event Action<string> AutomaticActionReceived;
+        /// <summary>실시간 경쟁 채팅/퀵 리액션 수신 이벤트.</summary>
+        public event Action<ChatMessage> ChatReceived;
+        private readonly List<ChatMessage> _chats = new List<ChatMessage>();
+        public IReadOnlyList<ChatMessage> RecentChats => _chats;
 
         public int CurrentTurn => Math.Max(Public?.turn ?? 0, View?.turn ?? 0);
 
@@ -142,6 +146,13 @@ namespace BlackWhale.UI.State
                 case ServerMessageTypes.CommandResult: return ApplyResult(message.response);
                 case ServerMessageTypes.MarketReveal: return SetRevealed(message.revealedMarket);
                 case ServerMessageTypes.Scoreboard: return SetScoreboard(message.scoreboard);
+                case ServerMessageTypes.ChatMessage:
+                    if (message.chat == null || string.IsNullOrEmpty(message.chat.text)) return ApplyOutcome.Ignored;
+                    var copy = new ChatMessage { playerId = message.chat.playerId, text = message.chat.text, serverSeconds = message.chat.serverSeconds };
+                    _chats.Add(copy);
+                    if (_chats.Count > 24) _chats.RemoveAt(0);
+                    ChatReceived?.Invoke(copy);
+                    return ApplyOutcome.Applied;
                 case ServerMessageTypes.RoomEnded:
                 case ServerMessageTypes.JoinRejected:
                 case ServerMessageTypes.Disconnected:

@@ -192,7 +192,7 @@ namespace BlackWhale.UI.Dev
             MakeEditRow(parent, "분류", ref y, 36, out categoryField, "(위험) / (장기) / (분산)");
             MakeEditRow(parent, "이름", ref y, 36, out nameField, "증강 이름");
             MakeEditRow(parent, "설명", ref y, 110, out descField, "증강 효과 설명", multiline: true);
-            MakeEditRow(parent, "이미지 경로 (Resources/)", ref y, 36, out imageField, "예: Augments/BIO_RESEARCH");
+            MakeEditRow(parent, "이미지 경로 (Resources/)", ref y, 36, out imageField, "예: Augments/MAJOR_SHAREHOLDER");
 
             var saveBtn = UiKit.Button(parent, "저장", 14, Palette.Accent, Color.white, SaveEdit);
             saveBtn.name = "SaveAugmentEdit";
@@ -251,9 +251,38 @@ namespace BlackWhale.UI.Dev
 
         private static string EffectPreview(string id)
         {
-            return "현재 선택한 증강: " + StockRules.Name(id) + "\n"
-                 + "적용 내용: " + StockRules.Description(id) + "\n"
-                 + "상태: 증강 효과 확인 영역 (이후 증강이 완료되거나 적용될 시 추가 효과가 여기에 표시됩니다.)";
+            string summary;
+            switch (id)
+            {
+                case "MAJOR_SHAREHOLDER":
+                    summary = "• 모든 기업(BANK 제외) 최대 15주 보유\n• 11주 이상 보유 시 수익률 2.5배 (15주 기준 실질 3.75배)";
+                    break;
+                case "DIVERSIFY":
+                    summary = "• 손실 40% 고정 완화\n• 3개 이상 기업을 각 3주씩 8일 이상 동시 보유 시 수익률 1.5배";
+                    break;
+                case "LONG_TERM":
+                    summary = "• 같은 기업(BANK 제외) 10일 이상 보유 시 수익률 2배";
+                    break;
+                case "STEADY_BUY":
+                    summary = "• 다른 날 2번 이상 나눠 매수 + 12일 이상 보유 시 수익률 3배 (상위 2기업)";
+                    break;
+                case "HOLD_TO_END":
+                    summary = "• 20일 이상 보유 + 마지막 날(30일)까지 미매도 시 수익률 4배 (상위 2기업)";
+                    break;
+                case "HIDDEN_LOSS_CONTROL":
+                    summary = "• 1~25일 손익 유지\n• 26~30일 히든 구간 손실 0.5배 · 수익 2배";
+                    break;
+                case "DOWNTURN_EXPLORER":
+                    summary = "• 하락 전용 모드 (기업당 최대 7주): [매도] 진입 → [청산] 정리\n• 주가가 내리면 수익, 오르면 손실";
+                    break;
+                case LeverageRules.Id:
+                    summary = "• 보유 중 총 2회(턴당 1회), 한 기업 수익·손실 4배\n• 누적 -60% 도달 시 해당 기업 투자 강제 종료";
+                    break;
+                default:
+                    summary = StockRules.Description(id);
+                    break;
+            }
+            return "현재 선택한 증강: " + StockRules.Name(id) + "\n" + summary;
         }
 
         private void SwitchTab(int idx)

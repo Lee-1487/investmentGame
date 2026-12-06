@@ -114,7 +114,7 @@ namespace BlackWhale.UI.View
             bool existing = Selection.SelectedIndex >= 0;
             bool reserveCan = active && !choosing && Selection.HasSelection && (existing ? CanCancel?.Invoke() == true : CanReserve?.Invoke() == true);
             UiKit.SetButton(reserve, existing ? "예약 취소" : "예약하기", reserveCan,
-                reserveCan ? (existing ? Palette.Card : Palette.AccentSoft) : Palette.Disabled, reserveCan ? (existing ? Palette.Up : Palette.Accent) : Palette.DisabledText);
+                reserveCan ? (existing ? Palette.Card : Palette.AccentSoft) : Palette.Disabled, reserveCan ? (existing ? Palette.Bad : Palette.Accent) : Palette.DisabledText);
         }
     }
 }

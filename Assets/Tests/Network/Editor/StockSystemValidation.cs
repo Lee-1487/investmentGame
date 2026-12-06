@@ -86,7 +86,7 @@ namespace BlackWhale.Tests
             run("bank-reservations-limit-interest-and-idle-slots-return-to-cash", BankIntervals);
             run("classified-augment-candidates-and-choice-request-replay", Augments);
             run("individual-rerolls-six-distinct-candidates-replay-deadline-and-checkpoint", Rerolls);
-            run("downturn-regions-reentry-repeated-conversion-carry-and-settlement", DownturnExplorer);
+            run("downturn-short-supply-checkpoint-and-settlement", DownturnExplorer);
             run("six-turns-augmentation-schedule-reset-timeouts-and-final-ranking", SixTurns);
             run("turn-start-restores-all-stock-supply-and-bank-preserving-assets-and-history", ResetHoldings);
             run("private-analysis-public-portfolio-copy-and-json-integers", Copies);
@@ -175,10 +175,29 @@ namespace BlackWhale.Tests
             // P1: first five +300 -200 +100, second five +100. P2: ten -200 +100.
             Check(value("P1") == start + (long)Math.Round(start * (5 * .02m + 5 * .01m) / 30, MidpointRounding.AwayFromZero), "P1 value follows immediate revealed-day fills");
             Check(value("P2") == start + (long)Math.Round(start * (10 * -.01m) / 30, MidpointRounding.AwayFromZero), "P2 value follows immediate revealed-day fills");
+            Check(buy("P1", 5) && ai("P1").averageEntryBps == -500 && ai("P1").entryDay == 1,
+                "partial liquidation preserves the entry price of retained shares");
+            Check(buy("P1", 5) && ai("P1").averageEntryBps == -500,
+                "unchanged target does not replace existing fills");
             Check(m.SetPosition(new RequestContext("FILL", 1, Protocol.Investment, "P1"), new ShareOrder { companyId = "AI", targetShares = 0 }).Success
                 && ai("P1").entryDay == 0, "selling everything clears the average");
             var copy = DtoCopy.Copy(m.GetPortfolio("P2")).holdings.Single(x => x.companyId == "AI");
             Check(copy.averageEntryBps == -200 && copy.entryDay == 2, "average entry survives the client copy");
+            m.BeginTurn(new RequestContext("FILL", 2, Protocol.Info), Players);
+            OwnedAugments(m, "P3").Add("DOWNTURN_EXPLORER");
+            m.BeginLiveTrading();
+            Func<int, bool> sellShort = shares => m.SetPosition(new RequestContext("FILL", 2, Protocol.Investment, "P3"),
+                new ShareOrder { companyId = "AI", targetShares = shares }).Success;
+            m.SimulateDay();
+            Check(sellShort(-3) && ai("P3").averageEntryBps == -500, "short entry records the revealed close");
+            m.SimulateDay();
+            Check(sellShort(-6) && ai("P3").averageEntryBps == -350 && ai("P3").entryDay == 1,
+                "adding shorts preserves existing entry prices and weights new fills");
+            Check(sellShort(-3) && ai("P3").averageEntryBps == -500, "partial short cover preserves remaining entry prices");
+            var shortCopy = DtoCopy.Copy(m.GetPortfolio("P3")).holdings.Single(x => x.companyId == "AI");
+            Check(shortCopy.averageEntryBps == ai("P3").averageEntryBps && shortCopy.liveProfit == ai("P3").liveProfit
+                && shortCopy.liveReturnBps == ai("P3").liveReturnBps, "client copy preserves average entry and live short profit together");
+            Check(sellShort(0) && ai("P3").entryDay == 0, "covering all shorts clears the entry price");
         }
         private static void PercentagePointSettlement()
         {
@@ -535,58 +554,48 @@ namespace BlackWhale.Tests
 
         private static void DownturnExplorer()
         {
-            // Day 1 is flat: a live buy before day 1 fills at the day-1 close, so a day-1 move would never be held.
-            int[] deltas = { 0, 0, -1000, -1000, 100, -1000, 0, -1000, -1000, -1000, 100, -1000, 100, -1000, 100, -1000, -1000 };
+            int[] deltas = { 0, -1000, -1000, 500, -800, 400 };
             Func<int, MarketData> source = turn => new MarketData { turn = turn,
                 companies = InvestmentRules.CompanyIds.Select(company => {
                     var values = new int[31];
                     for (int day = 1; day <= 30; day++) values[day] = values[day - 1] + (company == "AI" && day < deltas.Length ? deltas[day] : company == "BANK" ? -10 : 0);
                     return new CompanyMarketData { companyId = company, dailyChangesBps = values, publicBundleIndices = Array.Empty<int>() };
                 }).ToArray() };
-            foreach (bool live in new[] { false, true }) {
-                var m = new MarketService(source, new InvestmentRules { initialAssets = StockRules.InitialAssets, entryAtOpen = true, minHoldingDays = 1, maxHoldingDays = 30, maxIntervalsPerCompany = 0 });
-                typeof(MarketService).GetProperty("StockEnabled").SetValue(m, true);
-                m.BeginTurn(new RequestContext("DOWN", 1, Protocol.Info), Players);
-                OwnedAugments(m, "P1").Add("DOWNTURN_EXPLORER");
-                foreach (string player in Players.Take(2)) {
-                    var order = new ShareOrder { companyId = "AI", targetShares = 10 };
-                    if (live) {
-                        m.BeginLiveTrading();
-                        Check(m.SetPosition(new RequestContext("DOWN", 1, Protocol.Investment, player), order).Success, "downturn live setup");
-                    } else Check(m.TradeShares(new RequestContext("DOWN", 1, Protocol.Selection, player), new[] { order }).Success, "downturn reserved setup");
-                }
-                for (int day = 1; day <= 30; day++) {
-                    if (live && (day == 3 || day == 9)) {
-                        Check(m.SetPosition(new RequestContext("DOWN", 1, Protocol.Investment, "P1"), new ShareOrder { companyId = "AI", targetShares = 0 }).Success, "sell inside the same region");
-                        Check(m.SetPosition(new RequestContext("DOWN", 1, Protocol.Investment, "P1"), new ShareOrder { companyId = "AI", targetShares = 10 }).Success, "reenter inside the same region");
-                    }
-                    m.SimulateDay();
-                    if (day == 7) {
-                        var restore = m.CaptureDeveloperCheckpoint("DOWN");
-                        m.SimulateDay(); restore();
-                        Check(m.ProcessedDay == 7 && m.GetPortfolio("P1").downturnEntries == 3, "rewind restores converted regions and progress");
-                    }
-                }
-                Check(m.GetPortfolio("P1").downturnEntries == 3, "downturn entries stop at 3 once reached");
-                int raw = deltas.Sum();
-                // Only the third region (days 7..9) converts to profit in real time. Live P1 re-buys before days 3 and 9,
-                // so those two candles are not held (0 instead of -1000 and instead of the converted +1000): same total.
-                int converted = raw + 2 * 1000 * 3;
-                m.LockPortfolios();
-                long estimate = m.GetLiveAssets().Single(v => v.playerId == "P1").totalAssets;
-                m.SettleTurn(new RequestContext("DOWN", 1, Protocol.Reveal));
-                var detail = m.GetSettlementDetail(1);
-                Check(detail.Single(p => p.playerId == "P1").companyProfits.Single(c => c.companyId == "AI").returnBps == converted, "only held losses in the third region turn into equal gains");
-                Check(detail.Single(p => p.playerId == "P2").companyProfits.Single(c => c.companyId == "AI").returnBps == raw, "other players retain the raw market loss");
-                Check(detail.Single(p => p.playerId == "P1").endingAssets == estimate && m.GetWindow(1, "AI", 30, 1)[0] == raw, "live estimate equals settlement and chart remains unchanged");
-                m.BeginTurn(new RequestContext("DOWN", 2, Protocol.Info), Players);
-                Check(m.GetPortfolio("P1").downturnEntries == 3, "progress survives the next turn while equipped");
-                m.BeginAugmentSelection();
-                Check(!m.GetPortfolio("P1").candidates.Contains("DOWNTURN_EXPLORER"), "equipped augment is excluded from replacement candidates");
-                Check(m.ChooseAugment(new RequestContext("DOWN", 2, StockRules.AugmentPhase, "P1"), m.GetPortfolio("P1").candidates[0], "AI").Success,
-                    "choose replacement");
-                Check(m.GetPortfolio("P1").augments.Length == 1 && m.GetPortfolio("P1").downturnEntries == 0, "replacement removes old effect and its progress");
-            }
+            var m = new MarketService(source, new InvestmentRules { initialAssets = StockRules.InitialAssets, entryAtOpen = true, minHoldingDays = 1, maxHoldingDays = 30, maxIntervalsPerCompany = 0 });
+            typeof(MarketService).GetProperty("StockEnabled").SetValue(m, true);
+            m.BeginTurn(new RequestContext("DOWN", 1, Protocol.Info), Players);
+            OwnedAugments(m, "P1").Add("DOWNTURN_EXPLORER");
+            m.BeginLiveTrading();
+            // 하락장 탐색기가 없으면 공매도(음수 수량) 거절, 하락장 탐색기 보유 시 비은행은 하락 전용(양수 매수 거절), BANK는 항상 일반 예금만 가능
+            Check(m.SetPosition(new RequestContext("DOWN", 1, Protocol.Investment, "P2"), new ShareOrder { companyId = "AI", targetShares = -1 }).ErrorCode == "SHARE_LIMIT", "short requires downturn explorer");
+            Check(m.SetPosition(new RequestContext("DOWN", 1, Protocol.Investment, "P1"), new ShareOrder { companyId = "AI", targetShares = 1 }).ErrorCode == "SHARE_LIMIT", "downturn explorer trades non-BANK stocks in short-only mode");
+            Check(m.SetPosition(new RequestContext("DOWN", 1, Protocol.Investment, "P1"), new ShareOrder { companyId = "BANK", targetShares = -1 }).ErrorCode == "SHARE_LIMIT", "BANK cannot be shorted");
+            // P1은 AI 7주 숏 진입(-7, 개인 한도 7주), P2는 AI 10주 롱 진입(+10), P3는 잔여 3주까지 가능(4주 거절)
+            Check(m.SetPosition(new RequestContext("DOWN", 1, Protocol.Investment, "P1"), new ShareOrder { companyId = "AI", targetShares = -8 }).ErrorCode == "SHARE_LIMIT", "downturn explorer personal limit is 7 shares");
+            Check(m.SetPosition(new RequestContext("DOWN", 1, Protocol.Investment, "P1"), new ShareOrder { companyId = "AI", targetShares = -7 }).Success, "short entry from zero");
+            Check(m.SetPosition(new RequestContext("DOWN", 1, Protocol.Investment, "P2"), new ShareOrder { companyId = "AI", targetShares = 10 }).Success, "long entry shares remaining supply");
+            Check(m.SetPosition(new RequestContext("DOWN", 1, Protocol.Investment, "P3"), new ShareOrder { companyId = "AI", targetShares = 4 }).ErrorCode == "INSUFFICIENT_SHARES", "short and long share the 20-share supply");
+            Check(m.GetPortfolio("P1").usedSlots == 7 && m.GetPortfolio("P1").holdings.Single(h => h.companyId == "AI").activeShares == -7, "short occupies slots as negative activeShares");
+            // 1~2일(-2000bps): 숏 P1은 +2000bps 수익, 3일(+500bps): 숏 P1은 -500bps 손실
+            m.SimulateDay(); m.SimulateDay();
+            var restore = m.CaptureDeveloperCheckpoint("DOWN");
+            m.SimulateDay(); restore();
+            Check(m.ProcessedDay == 2 && m.GetPortfolio("P1").holdings.Single(h => h.companyId == "AI").activeShares == -7, "checkpoint preserves short position");
+            m.SimulateDay(); // day 3 (+500 -> short loses 500)
+            m.SimulateDay(); // day 4 (-800 -> short gains 800)
+            // day 4 종가 이후 숏 전량 청산(0주) -> 5일(+400) 상승 손실 회피
+            Check(m.SetPosition(new RequestContext("DOWN", 1, Protocol.Investment, "P1"), new ShareOrder { companyId = "AI", targetShares = 0 }).Success, "cover short back to zero");
+            Check(m.GetPortfolio("P1").usedSlots == 0, "covering short frees slots");
+            for (int day = 5; day <= 30; day++) m.SimulateDay();
+            m.LockPortfolios();
+            long estimate = m.GetLiveAssets().Single(v => v.playerId == "P1").totalAssets;
+            m.SettleTurn(new RequestContext("DOWN", 1, Protocol.Reveal));
+            var detail = m.GetSettlementDetail(1);
+            int expectedShortBps = -(-1000 - 1000 + 500 - 800); // +2300 bps
+            int expectedLongBps = deltas.Sum(); // -1900 bps
+            Check(detail.Single(p => p.playerId == "P1").companyProfits.Single(c => c.companyId == "AI").returnBps == expectedShortBps, "short gains on drops and loses on rises");
+            Check(detail.Single(p => p.playerId == "P2").companyProfits.Single(c => c.companyId == "AI").returnBps == expectedLongBps, "long retains raw market return");
+            Check(detail.Single(p => p.playerId == "P1").endingAssets == estimate && m.GetWindow(1, "AI", 30, 1)[0] == expectedLongBps, "live estimate matches settlement and chart remains unchanged");
             Check(StockRules.Augments.All(id => StockRules.Description(id).Length > 0 && StockRules.Category(id).Length > 0)
                 && StockRules.Augments.All(id => StockRules.Category(id) != "(공격)"), "all active augments are classified; no attack augment exists");
         }
@@ -670,7 +679,9 @@ namespace BlackWhale.Tests
             bool rejected = false;
             try { BlackWhale.Network.RequestJsonValidator.Validate("{\"command\":{\"payload\":{\"shareOrders\":[{\"companyId\":\"AI\",\"targetShares\":1.5}]}}}"); } catch (FormatException) { rejected = true; }
             Check(rejected, "share count cannot be fractional or coerced by JSON decoding");
-            Check(StockRules.Augments.Length == 10 && StockRules.Augments.All(id => StockRules.Description(id).Length > 0), "all ten augments defined and classified");
+            Check(StockRules.Augments.Length == 8 && StockRules.Augments.Contains("MAJOR_SHAREHOLDER")
+                && !StockRules.Augments.Contains("BIO_RESEARCH") && !StockRules.Augments.Contains("SPACE_PIONEER") && !StockRules.Augments.Contains("CONCENTRATION")
+                && StockRules.Augments.All(id => StockRules.Description(id).Length > 0), "all eight augments defined and classified");
         }
         private static void HiddenLossControl()
         {
@@ -679,13 +690,15 @@ namespace BlackWhale.Tests
             var line = CustomStockPattern.Preset("AI", 0); line.isBasePattern = true; line.baseShape = BasePatternShape.Authored;
             line.startDay = 22; line.vertices = new List<double> { 0, 1, 0, 1, 0, 1, 0, 0, 1 };
             line.segmentDays = Enumerable.Repeat(1, 8).ToList(); library.patterns.Add(line);
-            // Exactly +/-1000 bps per moving day, with day 29 flat. The shared authored base also
-            // makes BANK move during these dates, so exemption is checked against a non-flat BANK.
+            // Exactly +/-1000 bps per moving day, with day 29 flat.
+            // B안: 1~25일 손익은 불변, 26~30일 hidden 구간 합산 손익만 따로 평가(순손실 0.5배, 순수익 2배).
             var cases = new[] {
-                new[] { 22, 25, 1000, 1000 }, new[] { 26, 26, -200, -1000 },
-                new[] { 27, 27, 500, 1000 }, new[] { 28, 28, -200, -1000 },
-                new[] { 29, 29, 0, 0 }, new[] { 30, 30, 500, 1000 },
-                new[] { 26, 30, 600, 0 }, new[] { 22, 30, 1600, 1000 }
+                new[] { 22, 25, 1000, 1000 }, new[] { 26, 26, -500, -1000 },
+                new[] { 27, 27, 2000, 1000 }, new[] { 28, 28, -500, -1000 },
+                new[] { 29, 29, 0, 0 }, new[] { 30, 30, 2000, 1000 },
+                new[] { 26, 28, -500, -1000 }, new[] { 22, 28, 500, 0 },
+                new[] { 27, 30, 2000, 1000 },
+                new[] { 26, 30, 0, 0 }, new[] { 22, 30, 1000, 1000 }
             };
             foreach (bool live in new[] { false, true })
             foreach (var sample in cases)
@@ -721,7 +734,7 @@ namespace BlackWhale.Tests
                 {
                     int expected = sample[player == "P1" ? 2 : 3];
                     var profit = detail.Single(p => p.playerId == player).companyProfits.Single(p => p.companyId == "AI");
-                    Check(profit.returnBps == expected, "only held hidden days change: losses to 20%, gains to 50%, prelude unchanged");
+                    Check(profit.returnBps == expected, "only held hidden days change: losses to 0.5x, gains to 2x, prelude unchanged");
                     Check(profit.profit == (long)Math.Round((decimal)market.GetTurnStartAssets(player) * 10 / 30 * expected / 10000, MidpointRounding.AwayFromZero), "hidden return settles against the ten held slots");
                     Check(market.GetRevealedMarket(new RequestContext("H", 1, Protocol.Reveal)).Single(c => c.companyId == "AI")
                         .investments.Single(p => p.playerId == player).returnBps == expected, "revealed returns match hidden-adjusted settlement");
@@ -735,17 +748,50 @@ namespace BlackWhale.Tests
         private static void Effects()
         {
             var m = MarketService.CreateStockSystem(19); m.BeginTurn(new RequestContext("E", 1, Protocol.Info), Players); m.BeginLiveTrading();
-            OwnedAugments(m, "P1").Add("CONCENTRATION"); OwnedAugments(m, "P2").AddRange(new[] { "BIO_RESEARCH", "SPACE_PIONEER" });
+            OwnedAugments(m, "P1").Add("MAJOR_SHAREHOLDER");
             Func<string, string, int, RuleResult> trade = (player, company, count) => m.SetPosition(new RequestContext("E", 1, Protocol.Investment, player), new ShareOrder { companyId = company, targetShares = count });
-            Check(trade("P1", "AI", 12).Success && trade("P1", "FOOD", 12).Success && trade("P1", "AUTO", 6).Success, "concentration applies to every company within thirty slots");
-            Check(trade("P1", "AI", 13).ErrorCode == "SHARE_LIMIT", "concentration capped at twelve");
-            Check(trade("P2", "BIO", 15).Success && trade("P2", "SPACE", 15).Success, "research and pioneer both permit fifteen shares");
-            Check(trade("P2", "BIO", 16).ErrorCode == "SHARE_LIMIT" && trade("P3", "BIO", 6).ErrorCode == "INSUFFICIENT_SHARES", "personal and total supply bounds remain atomic");
-            var portfolio = m.GetPortfolio("P2");
-            Check(portfolio.LimitFor("BIO") == 15 && portfolio.LimitFor("SPACE") == 15 && StockRules.ShareLimit(new[] { "CONCENTRATION", "BIO_RESEARCH" }, "BIO") == 15, "client uses the same strongest limits");
+            Check(trade("P1", "AI", 15).Success && trade("P1", "FOOD", 15).Success, "major shareholder permits 15 shares for every non-BANK company within thirty slots");
+            Check(trade("P1", "AI", 16).ErrorCode == "SHARE_LIMIT" && trade("P2", "AI", 6).ErrorCode == "INSUFFICIENT_SHARES", "personal and total supply bounds remain atomic");
+            var portfolio = m.GetPortfolio("P1");
+            Check(portfolio.LimitFor("AI") == 15 && portfolio.LimitFor("BIO") == 15 && portfolio.LimitFor("FOOD") == 15, "major shareholder expands every company limit to 15");
+            // 대주주 11주 이상 양수 수익 2배 검증 (10주 이하는 1배, 손실 미증폭)
+            foreach (bool loss in new[] { false, true })
+            foreach (int shares in new[] { 10, 11, 15 })
+            {
+                var library = StockPatternLibrary.CreateDefault(); library.patterns.Clear();
+                var line = CustomStockPattern.Preset("AI", 0); line.isBasePattern = true; line.baseShape = BasePatternShape.Authored;
+                line.vertices = new List<double> { 0, loss ? -1 : 1 }; line.segmentDays = new List<int> { 30 }; line.amplitudeBps = 2000; line.startDay = 0; library.patterns.Add(line);
+                var ms = MarketService.CreateStockSystem(41, library); ms.BeginTurn(new RequestContext("MS", 1, Protocol.Info), Players); ms.BeginLiveTrading();
+                OwnedAugments(ms, "P1").Add("MAJOR_SHAREHOLDER");
+                Check(ms.SetPosition(new RequestContext("MS", 1, Protocol.Investment, "P1"), new ShareOrder { companyId = "AI", targetShares = shares }).Success, "major shareholder entry");
+                Check(ms.SetPosition(new RequestContext("MS", 1, Protocol.Investment, "P2"), new ShareOrder { companyId = "AI", targetShares = 5 }).Success, "baseline entry");
+                ms.LockPortfolios(); ms.SettleTurn(new RequestContext("MS", 1, Protocol.Reveal));
+                var detail = ms.GetSettlementDetail(1);
+                int boosted = detail.Single(p => p.playerId == "P1").companyProfits.Single(c => c.companyId == "AI").returnBps;
+                int normal = detail.Single(p => p.playerId == "P2").companyProfits.Single(c => c.companyId == "AI").returnBps;
+                Check(boosted == (shares >= 11 && !loss ? normal * 250 / 100 : normal), "major shareholder applies 2.5x positive return at 11+ shares without amplifying losses");
+            }
+            // 대주주 부분 매도 검증: 1~10일 11주(+10%), 11~30일 5주(+20%) -> 11주 보유했던 1~10일만 2.5배, 5주 보유한 11~30일은 1배
+            {
+                var exactUp = Enumerable.Range(0, 31).Select(d => 3000 * d / 30).ToArray();
+                var apply = typeof(MarketService).GetMethod("ApplyDrawnMarket", BindingFlags.Instance | BindingFlags.NonPublic);
+                var ms = MarketService.CreateStockSystem(41); ms.BeginTurn(new RequestContext("MP", 1, Protocol.Info), Players);
+                apply.Invoke(ms, new object[] { "AI", exactUp, new int[31] });
+                ms.BeginLiveTrading();
+                OwnedAugments(ms, "P1").Add("MAJOR_SHAREHOLDER");
+                Check(ms.SetPosition(new RequestContext("MP", 1, Protocol.Investment, "P1"), new ShareOrder { companyId = "AI", targetShares = 11 }).Success, "buy 11");
+                Check(ms.GetPortfolio("P1").holdings.Single(h => h.companyId == "AI").majorShareholderReady, "ready at 11 shares");
+                for (int d = 0; d < 10; d++) ms.SimulateDay();
+                Check(ms.SetPosition(new RequestContext("MP", 1, Protocol.Investment, "P1"), new ShareOrder { companyId = "AI", targetShares = 5 }).Success, "reduce to 5");
+                Check(!ms.GetPortfolio("P1").holdings.Single(h => h.companyId == "AI").majorShareholderReady, "not ready below 11 shares");
+                ms.LockPortfolios(); ms.SettleTurn(new RequestContext("MP", 1, Protocol.Reveal));
+                // 1~10일: 11주 * 0.10 = 1.1칸 -> 2.5배(2.75칸), 11~30일: 5주 * 0.20 = 1.0칸(1배) => 총 3.75칸 / 11주 = 3409bps
+                int partialBps = ms.GetSettlementDetail(1).Single(p => p.playerId == "P1").companyProfits.Single(c => c.companyId == "AI").returnBps;
+                Check(Math.Abs(partialBps - 3409) <= 2, "major shareholder boosts only days held at 11+ shares (" + partialBps + ")");
+            }
             var info = new SharedInformationService(m); info.GrantTurnCoins(new RequestContext("E", 1, Protocol.Info), Players); info.PrepareRandomInformation(new RequestContext("E", 1, Protocol.Info));
             int before = info.GetCoins("E", "P1");
-            Check(!StockRules.Augments.Contains("ANALYST") && !StockRules.Augments.Contains("CASH_INTEREST"), "removed analyst and bank augments never enter the pool");
+            Check(!StockRules.Augments.Contains("ANALYST") && !StockRules.Augments.Contains("CASH_INTEREST") && !StockRules.Augments.Contains("CONCENTRATION"), "removed augments never enter the pool");
             m.LockPortfolios(); m.SettleTurn(new RequestContext("E", 1, Protocol.Reveal)); m.BeginTurn(new RequestContext("E", 2, Protocol.Info), Players);
             info.GrantTurnCoins(new RequestContext("E", 2, Protocol.Info), Players);
             Check(info.GetCoins("E", "P1") == before + 15, "only the ordinary turn coin grant remains");
@@ -757,27 +803,98 @@ namespace BlackWhale.Tests
                 var library = StockPatternLibrary.CreateDefault(); library.patterns.Clear();
                 var line = CustomStockPattern.Preset("AI", 0); line.isBasePattern = true; line.baseShape = BasePatternShape.Authored;
                 line.vertices = new List<double> { 0, loss ? -1 : 1 }; line.segmentDays = new List<int> { 30 }; line.amplitudeBps = 3000; line.startDay = 0; library.patterns.Add(line);
-                var holding = MarketService.CreateStockSystem(41, library); holding.BeginTurn(new RequestContext("L", 1, Protocol.Info), Players); OwnedAugments(holding, "P1").Add("LONG_TERM");
-                foreach (string player in Players.Take(2)) {
-                    Check(holding.SaveReservations(new RequestContext("L", 1, Protocol.Info, player), new[] { new Investment { companyId = "AI", intervals = new[] { new Interval { entryDay = 1, exitDay = 5 }, new Interval { entryDay = 11, exitDay = 10 + days - 5 } } } }).Success, "non-contiguous cumulative holding setup");
-                    Check(holding.TradeShares(new RequestContext("L", 1, Protocol.Selection, player), new[] { new ShareOrder { companyId = "AI", targetShares = 10 } }).Success, "holding setup");
-                }
+                var holding = MarketService.CreateStockSystem(41, library); holding.BeginTurn(new RequestContext("L", 1, Protocol.Info), Players); holding.BeginLiveTrading();
+                OwnedAugments(holding, "P1").Add("LONG_TERM");
+                foreach (string player in Players.Take(2))
+                    Check(holding.SetPosition(new RequestContext("L", 1, Protocol.Investment, player), new ShareOrder { companyId = "AI", targetShares = 10 }).Success, "continuous holding entry");
+                for (int d = 0; d < days; d++) holding.SimulateDay();
+                foreach (string player in Players.Take(2))
+                    Check(holding.SetPosition(new RequestContext("L", 1, Protocol.Investment, player), new ShareOrder { companyId = "AI", targetShares = 0 }).Success, "continuous holding exit");
                 holding.LockPortfolios(); holding.SettleTurn(new RequestContext("L", 1, Protocol.Reveal));
                 var detail = holding.GetSettlementDetail(1);
                 int boosted = detail.Single(p => p.playerId == "P1").companyProfits.Single(p => p.companyId == "AI").returnBps;
                 int normal = detail.Single(p => p.playerId == "P2").companyProfits.Single(p => p.companyId == "AI").returnBps;
-                Check(boosted == (days >= 10 && !loss ? normal * 3 : normal), "cumulative ten-day threshold triples gains without amplifying losses");
+                Check(boosted == (days >= 10 && !loss ? normal * 2 : normal), "cumulative ten-day threshold doubles gains without amplifying losses");
                 Check(holding.GetRevealedMarket(new RequestContext("L", 1, Protocol.Reveal)).Single(c => c.companyId == "AI")
                     .investments.Single(p => p.playerId == "P1").returnBps == boosted, "revealed company summary includes the same augment return as settlement");
             }
-            foreach (bool qualifies in new[] { false, true }) {
-                var diversified = MarketService.CreateStockSystem(42); diversified.BeginTurn(new RequestContext("D", 1, Protocol.Info), Players); OwnedAugments(diversified, "P1").Add("DIVERSIFY");
-                var firms = InvestmentRules.CompanyIds.Where(id => id != "BANK").OrderBy(id => diversified.GetWindow(1, id, 30, 1)[0]).Take(3).ToArray();
-                Check(diversified.TradeShares(new RequestContext("D", 1, Protocol.Selection, "P1"), firms.Select((id, i) => new ShareOrder { companyId = id, targetShares = qualifies || i == 0 ? 3 : 2 }).ToArray()).Success, "diversification setup");
-                diversified.LockPortfolios(); diversified.SettleTurn(new RequestContext("D", 1, Protocol.Reveal));
-                foreach (var profit in diversified.GetSettlementDetail(1).Single(p => p.playerId == "P1").companyProfits) {
-                    int raw = Math.Max(-10000, diversified.GetWindow(1, profit.companyId, 30, 1)[0]);
-                    Check(profit.returnBps == (qualifies && raw < 0 ? raw * 80 / 100 : raw), "diversification requires three sufficiently large holdings and only reduces losses");
+            // 장기 투자 재매수 리셋 + 분할 매수 앞 단타 수익 누수 차단 검증
+            {
+                var exactUp = Enumerable.Range(0, 31).Select(d => 3000 * d / 30).ToArray();
+                var apply = typeof(MarketService).GetMethod("ApplyDrawnMarket", BindingFlags.Instance | BindingFlags.NonPublic);
+                var lt = MarketService.CreateStockSystem(41); lt.BeginTurn(new RequestContext("LR", 1, Protocol.Info), Players);
+                apply.Invoke(lt, new object[] { "AI", exactUp, new int[31] });
+                lt.BeginLiveTrading();
+                OwnedAugments(lt, "P1").Add("LONG_TERM");
+                Check(lt.SetPosition(new RequestContext("LR", 1, Protocol.Investment, "P1"), new ShareOrder { companyId = "AI", targetShares = 10 }).Success, "lt session 1 buy");
+                for (int d = 0; d < 10; d++) lt.SimulateDay();
+                Check(lt.SetPosition(new RequestContext("LR", 1, Protocol.Investment, "P1"), new ShareOrder { companyId = "AI", targetShares = 0 }).Success, "lt session 1 sell all");
+                Check(lt.SetPosition(new RequestContext("LR", 1, Protocol.Investment, "P1"), new ShareOrder { companyId = "AI", targetShares = 1 }).Success, "lt rebuy 1 share");
+                Check(lt.GetPortfolio("P1").holdings.Single(h => h.companyId == "AI").heldDays == 0, "rebuying after full sell resets LONG_TERM heldDays to 0");
+                for (int d = 0; d < 5; d++) lt.SimulateDay();
+                Check(lt.SetPosition(new RequestContext("LR", 1, Protocol.Investment, "P1"), new ShareOrder { companyId = "AI", targetShares = 0 }).Success, "lt session 2 sell");
+                lt.LockPortfolios(); lt.SettleTurn(new RequestContext("LR", 1, Protocol.Reveal));
+                int ltBps = lt.GetSettlementDetail(1).Single(p => p.playerId == "P1").companyProfits.Single(c => c.companyId == "AI").returnBps;
+                Check(Math.Abs(ltBps - 2050) <= 2, "rebuy session after full sell does not inherit LONG_TERM 2x (" + ltBps + ")");
+
+                var sb = MarketService.CreateStockSystem(41); sb.BeginTurn(new RequestContext("SB", 1, Protocol.Info), Players);
+                apply.Invoke(sb, new object[] { "AI", exactUp, new int[31] });
+                sb.BeginLiveTrading();
+                OwnedAugments(sb, "P1").Add("STEADY_BUY");
+                Check(sb.SetPosition(new RequestContext("SB", 1, Protocol.Investment, "P1"), new ShareOrder { companyId = "AI", targetShares = 10 }).Success, "pre-session swing buy");
+                for (int d = 0; d < 5; d++) sb.SimulateDay();
+                Check(sb.SetPosition(new RequestContext("SB", 1, Protocol.Investment, "P1"), new ShareOrder { companyId = "AI", targetShares = 0 }).Success, "pre-session swing sell");
+                Check(sb.SetPosition(new RequestContext("SB", 1, Protocol.Investment, "P1"), new ShareOrder { companyId = "AI", targetShares = 1 }).Success, "steady buy day 1");
+                sb.SimulateDay();
+                Check(sb.SetPosition(new RequestContext("SB", 1, Protocol.Investment, "P1"), new ShareOrder { companyId = "AI", targetShares = 2 }).Success, "steady buy day 2");
+                for (int d = 0; d < 11; d++) sb.SimulateDay();
+                Check(sb.SetPosition(new RequestContext("SB", 1, Protocol.Investment, "P1"), new ShareOrder { companyId = "AI", targetShares = 0 }).Success, "steady buy exit");
+                sb.LockPortfolios(); sb.SettleTurn(new RequestContext("SB", 1, Protocol.Reveal));
+                int sbBps = sb.GetSettlementDetail(1).Single(p => p.playerId == "P1").companyProfits.Single(c => c.companyId == "AI").returnBps;
+                Check(Math.Abs(sbBps - 1190) <= 2, "STEADY_BUY multiplies only its own holding session, not earlier swing trades (" + sbBps + ")");
+            }
+            // 위험 분산: 1기업만 사도 손실 50% 고정 완화, 3기업+ 동시 보유 유지 일수에 따라 양수 +20% -> +30% -> +50%
+            {
+                var downPath = Enumerable.Range(0, 31).Select(d => -2000 * d / 30).ToArray();
+                var upPath = Enumerable.Range(0, 31).Select(d => 3000 * d / 30).ToArray();
+                Action<MarketService> applyLines = svc => {
+                    var apply = typeof(MarketService).GetMethod("ApplyDrawnMarket", BindingFlags.Instance | BindingFlags.NonPublic);
+                    apply.Invoke(svc, new object[] { "AI", downPath, new int[31] });
+                    apply.Invoke(svc, new object[] { "FOOD", upPath, new int[31] });
+                    apply.Invoke(svc, new object[] { "AUTO", upPath, new int[31] });
+                };
+                // 1개 기업 손실 40% 완화
+                var single = MarketService.CreateStockSystem(42); single.BeginTurn(new RequestContext("D1", 1, Protocol.Info), Players); applyLines(single); single.BeginLiveTrading();
+                OwnedAugments(single, "P1").Add("DIVERSIFY");
+                Check(single.SetPosition(new RequestContext("D1", 1, Protocol.Investment, "P1"), new ShareOrder { companyId = "AI", targetShares = 5 }).Success, "single holding diversify");
+                single.LockPortfolios(); single.SettleTurn(new RequestContext("D1", 1, Protocol.Reveal));
+                int rawLoss = single.GetWindow(1, "AI", 30, 1)[0];
+                Check(rawLoss == -2000 && single.GetSettlementDetail(1).Single(p => p.playerId == "P1").companyProfits.Single(c => c.companyId == "AI").returnBps == rawLoss * 60 / 100, "even a single company gets fixed 40% loss reduction");
+                // 1주 꼼수 차단: 3기업 보유라도 3주 미만(AI 10주, FOOD 1주, AUTO 2주)이면 diversifyDays 미증가
+                {
+                    var cheese = MarketService.CreateStockSystem(42); cheese.BeginTurn(new RequestContext("DC", 1, Protocol.Info), Players); applyLines(cheese); cheese.BeginLiveTrading();
+                    OwnedAugments(cheese, "P1").Add("DIVERSIFY");
+                    Check(cheese.SetPosition(new RequestContext("DC", 1, Protocol.Investment, "P1"), new ShareOrder { companyId = "AI", targetShares = 10 }).Success, "cheese main");
+                    Check(cheese.SetPosition(new RequestContext("DC", 1, Protocol.Investment, "P1"), new ShareOrder { companyId = "FOOD", targetShares = 1 }).Success, "cheese dummy 1");
+                    Check(cheese.SetPosition(new RequestContext("DC", 1, Protocol.Investment, "P1"), new ShareOrder { companyId = "AUTO", targetShares = 2 }).Success, "cheese dummy 2");
+                    for (int d = 0; d < 10; d++) cheese.SimulateDay();
+                    Check(cheese.GetPortfolio("P1").diversifyDays == 0, "companies under 3 shares do not count toward diversify days");
+                }
+                // 3기업 각 3주+ 보유: 7일(미달 0%), 8일(달성 +50%)
+                foreach (var pair in new[] { new[] { 7, 0 }, new[] { 8, 50 } }) {
+                    int holdDays = pair[0], bonusPct = pair[1];
+                    var multi = MarketService.CreateStockSystem(42); multi.BeginTurn(new RequestContext("DM", 1, Protocol.Info), Players); applyLines(multi); multi.BeginLiveTrading();
+                    OwnedAugments(multi, "P1").Add("DIVERSIFY");
+                    foreach (string co in new[] { "AI", "FOOD", "AUTO" })
+                        Check(multi.SetPosition(new RequestContext("DM", 1, Protocol.Investment, "P1"), new ShareOrder { companyId = co, targetShares = 3 }).Success, "3-company diversify setup");
+                    for (int d = 0; d < holdDays; d++) multi.SimulateDay();
+                    foreach (string co in new[] { "AI", "FOOD", "AUTO" })
+                        Check(multi.SetPosition(new RequestContext("DM", 1, Protocol.Investment, "P1"), new ShareOrder { companyId = co, targetShares = 0 }).Success, "exit after target days");
+                    Check(multi.GetPortfolio("P1").diversifyDays == holdDays, "diversify days tracked accurately");
+                    multi.LockPortfolios(); multi.SettleTurn(new RequestContext("DM", 1, Protocol.Reveal));
+                    int rawGain = multi.GetWindow(1, "FOOD", holdDays, 1)[0];
+                    int foodBps = multi.GetSettlementDetail(1).Single(p => p.playerId == "P1").companyProfits.Single(c => c.companyId == "FOOD").returnBps;
+                    Check(rawGain > 0 && foodBps == rawGain * (100 + bonusPct) / 100, "diversify 3+ companies (3+ shares each) grants " + bonusPct + "% bonus at day " + holdDays);
                 }
             }
         }
