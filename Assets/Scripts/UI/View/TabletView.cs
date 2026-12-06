@@ -127,6 +127,11 @@ namespace BlackWhale.UI.View
         private InputField _chatInput;
         private Text _chatLogText;
         private bool _chatOpen;
+        private string _chatImeBaseText = "";
+        private string _chatImeComposition = "";
+        private int _chatImeCaret;
+        private int _chatImeFrame = -100;
+        private int _chatClosedFrame = -100;
         private readonly Dictionary<string, SpeechBubbleFx> _chatBubbles = new Dictionary<string, SpeechBubbleFx>();
         private string _lastLeaderId = "";
         private Button _pauseButton;
@@ -527,6 +532,10 @@ namespace BlackWhale.UI.View
             _chatInput.placeholder = ph;
             _chatInput.lineType = InputField.LineType.SingleLine;
             _chatInput.characterLimit = 40;
+            _chatInput.onSubmit.AddListener(_ =>
+            {
+                if (_chatOpen) SubmitAndCloseChat();
+            });
 
             var sendBtn = UiKit.Button(_chatInputRow, "전송", 10, Palette.Accent, Color.white, SubmitAndCloseChat);
             sendBtn.name = "SendChatButton";
@@ -538,6 +547,7 @@ namespace BlackWhale.UI.View
         {
             if (_chatInputRow == null || _chatInput == null) return;
             _chatOpen = true;
+            ClearChatImeCache();
             _chatPromptBar.gameObject.SetActive(false);
             _chatInputRow.gameObject.SetActive(true);
             _chatInput.text = "";
@@ -549,10 +559,19 @@ namespace BlackWhale.UI.View
         private void CloseChatInput()
         {
             _chatOpen = false;
+            _chatClosedFrame = Time.frameCount;
+            ClearChatImeCache();
+            var uiInput = GetActiveUiInput();
             if (_chatInput != null)
             {
                 _chatInput.text = "";
                 _chatInput.DeactivateInputField();
+            }
+            if (uiInput != null && !string.IsNullOrEmpty(uiInput.compositionString))
+            {
+                // 전송·닫기 시점의 미완성 한글 조합이 다음 채팅 입력에 남지 않도록 OS IME 조합 버퍼를 비운다
+                uiInput.imeCompositionMode = IMECompositionMode.Off;
+                uiInput.imeCompositionMode = IMECompositionMode.Auto;
             }
             if (_chatInputRow != null) _chatInputRow.gameObject.SetActive(false);
             if (_chatPromptBar != null) _chatPromptBar.gameObject.SetActive(true);
@@ -562,17 +581,107 @@ namespace BlackWhale.UI.View
 
         private void SubmitAndCloseChat()
         {
+            if (!_chatOpen) return;
             if (_chatInput != null)
             {
-                string text = (_chatInput.text ?? "").Trim();
+                var kb = UnityEngine.InputSystem.Keyboard.current;
+                bool backspacePressed = kb != null && kb.backspaceKey.wasPressedThisFrame;
+                bool canUseCached = !backspacePressed && (Time.frameCount - _chatImeFrame) <= 1;
+                string composed = ResolveChatSubmissionText(
+                    _chatInput.text,
+                    GetActiveCompositionString(),
+                    _chatInput.caretPosition,
+                    _chatInput.isFocused,
+                    _chatImeBaseText,
+                    _chatImeComposition,
+                    _chatImeCaret,
+                    canUseCached);
+                string text = composed.Trim();
                 if (text.Length > 0) _c.SendChat(text);
             }
             CloseChatInput();
         }
 
+        private void TrackChatIme()
+        {
+            if (!_chatOpen || _chatInput == null || !_chatInput.isFocused) return;
+            string comp = GetActiveCompositionString();
+            if (!string.IsNullOrEmpty(comp))
+            {
+                string raw = _chatInput.text ?? "";
+                _chatImeBaseText = raw;
+                _chatImeComposition = comp;
+                _chatImeCaret = Mathf.Clamp(_chatInput.caretPosition - comp.Length, 0, raw.Length);
+                _chatImeFrame = Time.frameCount;
+            }
+            else
+            {
+                ClearChatImeCache();
+            }
+        }
+
+        private void ClearChatImeCache()
+        {
+            _chatImeBaseText = "";
+            _chatImeComposition = "";
+            _chatImeCaret = 0;
+            _chatImeFrame = -100;
+        }
+
+        private static BaseInput GetActiveUiInput()
+        {
+            return EventSystem.current != null && EventSystem.current.currentInputModule != null
+                ? EventSystem.current.currentInputModule.input
+                : null;
+        }
+
+        private static string GetActiveCompositionString()
+        {
+            var uiInput = GetActiveUiInput();
+            return uiInput != null ? (uiInput.compositionString ?? "") : "";
+        }
+
+        public static string MergeChatComposition(string committedText, string composition, int caretIndex)
+        {
+            string raw = committedText ?? "";
+            if (string.IsNullOrEmpty(composition)) return raw;
+            int pos = Mathf.Clamp(caretIndex, 0, raw.Length);
+            return raw.Insert(pos, composition);
+        }
+
+        public static string ResolveChatSubmissionText(
+            string currentText,
+            string liveComposition,
+            int caretPosition,
+            bool inputFocused,
+            string cachedBaseText,
+            string cachedComposition,
+            int cachedCaret,
+            bool canUseCachedComposition)
+        {
+            string raw = currentText ?? "";
+            if (!string.IsNullOrEmpty(liveComposition))
+            {
+                int caret = inputFocused
+                    ? Mathf.Clamp(caretPosition - liveComposition.Length, 0, raw.Length)
+                    : (!string.IsNullOrEmpty(cachedComposition) ? Mathf.Clamp(cachedCaret, 0, raw.Length) : raw.Length);
+                return MergeChatComposition(raw, liveComposition, caret);
+            }
+
+            if (canUseCachedComposition
+                && !string.IsNullOrEmpty(cachedComposition)
+                && string.Equals(raw, cachedBaseText ?? "", StringComparison.Ordinal))
+            {
+                return MergeChatComposition(raw, cachedComposition, cachedCaret);
+            }
+
+            return raw;
+        }
+
         private void HandleChatHotkeys()
         {
             if (_chatPanel == null || !_chatPanel.gameObject.activeInHierarchy) return;
+            if (_chatClosedFrame == Time.frameCount) return;
             var kb = UnityEngine.InputSystem.Keyboard.current;
             if (kb == null) return;
             if (_chatOpen && kb.escapeKey.wasPressedThisFrame)
@@ -1117,6 +1226,11 @@ namespace BlackWhale.UI.View
             _pageHint.text = ""; // 화면 아래 안내 문구는 표시하지 않음(가장자리 클릭 이동은 그대로 동작)
 
 
+        }
+
+        private void LateUpdate()
+        {
+            TrackChatIme();
         }
 
         private readonly List<RaycastResult> _clickHits = new List<RaycastResult>();

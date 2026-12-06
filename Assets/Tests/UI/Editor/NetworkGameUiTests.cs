@@ -27,6 +27,45 @@ namespace BlackWhale.UI.Tests
 {
     public class NetworkGameUiTests
     {
+        [Test]
+        public void ChatSubmissionPreservesKoreanImeCompositionWithoutDuplication()
+        {
+            // 1) 입력창 포커스 상태에서 마지막 한글 음절이 조합 중일 때(끝 위치)
+            Assert.AreEqual("안녕하세요", TabletView.ResolveChatSubmissionText(
+                currentText: "안녕하세", liveComposition: "요", caretPosition: 5, inputFocused: true,
+                cachedBaseText: "안녕하세", cachedComposition: "요", cachedCaret: 4, canUseCachedComposition: true));
+
+            // 2) 한글 한 글자만 조합 중일 때(_chatInput.text == "")
+            Assert.AreEqual("ㅋ", TabletView.ResolveChatSubmissionText(
+                currentText: "", liveComposition: "ㅋ", caretPosition: 1, inputFocused: true,
+                cachedBaseText: "", cachedComposition: "ㅋ", cachedCaret: 0, canUseCachedComposition: true));
+
+            // 3) 문장 중간에서 한글을 조합 중일 때
+            Assert.AreEqual("안녕하세요", TabletView.ResolveChatSubmissionText(
+                currentText: "안녕세요", liveComposition: "하", caretPosition: 3, inputFocused: true,
+                cachedBaseText: "안녕세요", cachedComposition: "하", cachedCaret: 2, canUseCachedComposition: true));
+
+            // 4) DeactivateInputField가 caretPosition을 0으로 초기화한 직후에도 캐시된 커서 위치에 삽입
+            Assert.AreEqual("안녕하세요", TabletView.ResolveChatSubmissionText(
+                currentText: "안녕하세", liveComposition: "요", caretPosition: 0, inputFocused: false,
+                cachedBaseText: "안녕하세", cachedComposition: "요", cachedCaret: 4, canUseCachedComposition: true));
+
+            // 5) Enter 프레임에서 compositionString이 먼저 비워졌으나 text에 반영되지 않은 경우 직전 프레임 조합 복원
+            Assert.AreEqual("안녕하세요", TabletView.ResolveChatSubmissionText(
+                currentText: "안녕하세", liveComposition: "", caretPosition: 0, inputFocused: false,
+                cachedBaseText: "안녕하세", cachedComposition: "요", cachedCaret: 4, canUseCachedComposition: true));
+
+            // 6) OS IME가 이미 text에 마지막 글자를 확정한 경우 중복 삽입하지 않음
+            Assert.AreEqual("안녕하세요", TabletView.ResolveChatSubmissionText(
+                currentText: "안녕하세요", liveComposition: "", caretPosition: 5, inputFocused: true,
+                cachedBaseText: "안녕하세", cachedComposition: "요", cachedCaret: 4, canUseCachedComposition: true));
+
+            // 7) 백스페이스 등으로 조합을 지웠거나 오래된 캐시는 되살리지 않음
+            Assert.AreEqual("안녕하세", TabletView.ResolveChatSubmissionText(
+                currentText: "안녕하세", liveComposition: "", caretPosition: 4, inputFocused: true,
+                cachedBaseText: "안녕하세", cachedComposition: "요", cachedCaret: 4, canUseCachedComposition: false));
+        }
+
         [UnityTest]
         public IEnumerator SwapKeepsPlayerColorsAndRanksControlledAccountLossRates()
         {
