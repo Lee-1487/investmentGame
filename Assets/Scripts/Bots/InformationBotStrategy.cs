@@ -91,12 +91,30 @@ namespace BlackWhale.Bots
         public string SelectAugment(PlayerView view)
         {
             string[] preference = Policy.Personality == BotPersonality.Adventurous
-                ? new[] { "MAJOR_SHAREHOLDER", LeverageRules.Id, "HOLD_TO_END", "STEADY_BUY", "LONG_TERM", "HIDDEN_LOSS_CONTROL", "DOWNTURN_EXPLORER", "DIVERSIFY" }
+                ? new[] { "MAJOR_SHAREHOLDER", LeverageRules.Id, SnipeRules.Id, "HOLD_TO_END", "STEADY_BUY", "LONG_TERM", "HIDDEN_LOSS_CONTROL", "DOWNTURN_EXPLORER", "DIVERSIFY" }
                 : Policy.Personality == BotPersonality.Stable
-                ? new[] { "HIDDEN_LOSS_CONTROL", "DIVERSIFY", "LONG_TERM", "DOWNTURN_EXPLORER", "STEADY_BUY", "HOLD_TO_END", "MAJOR_SHAREHOLDER", LeverageRules.Id }
-                : new[] { "DIVERSIFY", "DOWNTURN_EXPLORER", "LONG_TERM", "STEADY_BUY", "MAJOR_SHAREHOLDER", LeverageRules.Id, "HOLD_TO_END", "HIDDEN_LOSS_CONTROL" };
+                ? new[] { "HIDDEN_LOSS_CONTROL", "DIVERSIFY", "LONG_TERM", "DOWNTURN_EXPLORER", "STEADY_BUY", "HOLD_TO_END", "MAJOR_SHAREHOLDER", LeverageRules.Id, SnipeRules.Id }
+                : new[] { "DIVERSIFY", "DOWNTURN_EXPLORER", "LONG_TERM", "STEADY_BUY", SnipeRules.Id, "MAJOR_SHAREHOLDER", LeverageRules.Id, "HOLD_TO_END", "HIDDEN_LOSS_CONTROL" };
             if (LeverageRules.Preview && view.portfolio.candidates.Contains(LeverageRules.Id)) return LeverageRules.Id; // 녹화용
             return preference.FirstOrDefault(id => view.portfolio.candidates.Contains(id)) ?? view.portfolio.candidates.FirstOrDefault();
+        }
+        /// <summary>저격!: 3일차 이후, 다른 사람 중 주식(BANK 제외)을 가장 많이 들고 있는 사람을 쏜다(5주 이상일 때).
+        /// 같으면 지금 자산이 많은 사람. 25일차가 지나면 아까우니 2주만 있어도 쏜다.</summary>
+        public string SnipeTarget(PlayerView view, PublicState state)
+        {
+            var p = view?.portfolio;
+            if (p == null || state?.shareMarket == null || !SnipeRules.CanUse(state, p)) return null;
+            int day = p.processedDay;
+            if (day < 3) return null;
+            int minShares = day >= 25 ? 2 : 5;
+            string self = view.recipientPlayerId;
+            var held = new Dictionary<string, int>();
+            foreach (var c in state.shareMarket.Where(c => c.companyId != "BANK"))
+                foreach (var o in c.owners ?? Array.Empty<ShareOwner>())
+                    if (o != null && o.playerId != self) held[o.playerId] = (held.TryGetValue(o.playerId, out int v) ? v : 0) + Math.Abs(o.shares);
+            long Assets(string id) => state.liveAssets?.FirstOrDefault(a => a.playerId == id)?.totalAssets ?? 0;
+            return held.Where(h => h.Value >= minShares).OrderByDescending(h => h.Value).ThenByDescending(h => Assets(h.Key)).ThenBy(h => h.Key)
+                .Select(h => h.Key).FirstOrDefault();
         }
         /// <summary>[실험] 풀베팅: 들고 있는 기업 중 다음에 아는 날까지 크게 오를 것 같은 곳에 레버리지를 건다.
         /// 성격별 기준(모험 3%p, 전략 6%p, 안정 10%p). 마지막 턴에는 조금이라도 오를 것 같으면 쓴다(안 쓰면 아까우니까).</summary>

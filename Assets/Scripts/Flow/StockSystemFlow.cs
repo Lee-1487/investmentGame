@@ -69,7 +69,7 @@ namespace BlackWhale.Flow
         }
         private IStockMarketSystem Stock => market as IStockMarketSystem;
         private bool StockMode => Stock?.StockEnabled == true;
-        private static bool IsStockCommand(string type) => type == StockRules.Position || type == StockRules.Trade || type == StockRules.Pass || type == StockRules.Choose || type == StockRules.Reroll || type == StockRules.Priority || type == LeverageRules.Use;
+        private static bool IsStockCommand(string type) => type == StockRules.Position || type == StockRules.Trade || type == StockRules.Pass || type == StockRules.Choose || type == StockRules.Reroll || type == StockRules.Priority || type == LeverageRules.Use || type == SnipeRules.Use;
         // 증강 선택은 각자 자기 것을 고른다. 교환은 정보 탐색부터 적용.
         private bool SwapActive => StockMode && phase != StockRules.AugmentPhase && market is ISwapMarket swap && swap.SwapActive;
         private string Account(string player) => SwapActive ? ((ISwapMarket)market).SwapAccount(player) : player;
@@ -117,6 +117,17 @@ namespace BlackWhale.Flow
                 if (!(market is ILeverageMarket lever)) return CommandResult.Fail(command, "LEVERAGE_UNAVAILABLE");
                 var used = lever.UseLeverage(Context(player, command.requestId), command.payload?.companyId);
                 if (!used.Success) return CommandResult.Fail(command, used.ErrorCode);
+                PublishState(); SendAllViews(); return Success(command);
+            }
+            if (command.type == SnipeRules.Use)
+            {
+                // 저격!: 턴당 한 번, 실시간 매매 중에만. 교환 턴에는 남의 계좌라 쓸 수 없다.
+                if (phase != Protocol.Investment) return CommandResult.Fail(command, "WRONG_PHASE");
+                if (SwapActive) return CommandResult.Fail(command, "SNIPE_SWAP");
+                if (!(market is ISnipeMarket sniper)) return CommandResult.Fail(command, "SNIPE_UNAVAILABLE");
+                var shot = sniper.UseSnipe(Context(player, command.requestId), command.payload?.targetPlayerId);
+                if (!shot.Success) return CommandResult.Fail(command, shot.ErrorCode);
+                // 맞은 사람의 보유 현황과 공개 주식장(강제 매도 체결)을 바로 모두에게 보낸다.
                 PublishState(); SendAllViews(); return Success(command);
             }
             if (command.type == StockRules.Choose)

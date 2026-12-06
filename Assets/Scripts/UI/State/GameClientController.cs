@@ -179,6 +179,13 @@ namespace BlackWhale.UI.State
             if (Store.HasPending(LeverageRules.Use)) return CommandStatus.AlreadyPending;
             Send(LeverageRules.Use, new CommandPayload { companyId = company }); return CommandStatus.Sent;
         }
+        /// <summary>저격!: 실시간 매매 중 전광판에서 고른 플레이어를 저격한다(턴당 한 번).</summary>
+        public CommandStatus UseSnipe(string targetPlayerId)
+        {
+            if (!HasCurrentPlayerView || !SnipeRules.CanTarget(Store.Public, Store.View?.portfolio, LocalPlayerId, targetPlayerId)) return Block(ErrorCodes.WrongPhase);
+            if (Store.HasPending(SnipeRules.Use)) return CommandStatus.AlreadyPending;
+            Send(SnipeRules.Use, new CommandPayload { targetPlayerId = targetPlayerId }); return CommandStatus.Sent;
+        }
         public CommandStatus PassStockDraft()
         {
             if (!CanDraftShares()) return Block(ErrorCodes.WrongPhase);

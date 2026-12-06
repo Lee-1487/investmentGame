@@ -102,7 +102,9 @@ namespace BlackWhale.UI.State
                 swapTurns = (int[])s.swapTurns?.Clone(), swapBonusPercent = s.swapBonusPercent,
                 draw = DrawRules.Copy(s.draw),
                 leverageCount = s.leverageCount, liquidationCount = s.liquidationCount,
-                leverageCompanies = (string[])s.leverageCompanies?.Clone(), liquidatedCompanies = (string[])s.liquidatedCompanies?.Clone()
+                leverageCompanies = (string[])s.leverageCompanies?.Clone(), liquidatedCompanies = (string[])s.liquidatedCompanies?.Clone(),
+                snipes = s.snipes?.Where(e => e != null).Select(e => new SnipeEvent { shooterId = e.shooterId, targetId = e.targetId, day = e.day,
+                    closedShares = e.closedShares, blockedUntilDay = e.blockedUntilDay, order = e.order }).ToArray()
             };
 
         public static ReturnPoint Copy(ReturnPoint s)
@@ -159,6 +161,7 @@ namespace BlackWhale.UI.State
             realizedAugmentBonus = s.realizedAugmentBonus,
             leverageTurn = s.leverageTurn, leverageUses = s.leverageUses, leverageStartDay = s.leverageStartDay, leverageReturnBps = s.leverageReturnBps,
             leverageCompany = DrawRules.NullIfEmpty(s.leverageCompany), leverageLiquidated = s.leverageLiquidated,
+            snipeUsedTurn = s.snipeUsedTurn, buyBlockedUntilDay = s.buyBlockedUntilDay,
             augments = (string[])s.augments?.Clone(), candidates = (string[])s.candidates?.Clone(),
             candidateRerolled = (bool[])s.candidateRerolled?.Clone(), downturnEntries = s.downturnEntries, diversifyDays = s.diversifyDays,
             holdings = s.holdings?.Select(CopyHolding).ToArray(),

@@ -122,7 +122,8 @@ namespace BlackWhale.Rules
                 DeveloperCheckpoint.Map(stockHistory, values => values.ToDictionary(p => p.Key, p => p.Value.ToDictionary(c => c.Key, c => c.Value))),
                 DeveloperCheckpoint.Map(stockShortHistory, values => values.ToDictionary(p => p.Key, p => p.Value.ToDictionary(c => c.Key, c => c.Value))),
                 CaptureDrawState(), // [실험] 그리기 턴
-                CaptureLeverageState() // [실험] 풀베팅
+                CaptureLeverageState(), // [실험] 풀베팅
+                CaptureSnipeState() // 저격!
             };
             return () => { foreach (var action in restore) action(); ProcessedDay = savedDay; liveTrading = savedLive; allLocked = savedLocked; };
         }
@@ -381,6 +382,9 @@ namespace BlackWhale.Rules
             int maxTarget = shortOnly ? 0 : cap;
             if (target < minTarget || target > maxTarget) return new RuleResult("SHARE_LIMIT");
             if (target < 0 && p.ShortLiquidatedCompanies.Contains(company)) return new RuleResult("SHORT_LIQUIDATED");
+            // 저격!에 맞으면 5일 동안 BANK 말고는 새로 사거나(매도 포지션 포함) 늘릴 수 없다. 파는 것은 된다.
+            bool opens = Math.Abs(target) > Math.Abs(current) || current != 0 && target != 0 && Math.Sign(current) != Math.Sign(target);
+            if (company != "BANK" && opens && SnipeBuyBlocked(context.PlayerId)) return new RuleResult("SNIPE_BLOCKED");
             int delta = target - current;
             if (delta == 0) return new RuleResult();
             int slotDelta = Math.Abs(target) - Math.Abs(current);
@@ -430,6 +434,7 @@ namespace BlackWhale.Rules
                 holdings = p.Shares.Select(v => BuildHolding(playerId, p, v.Key)).ToArray(),
                 insights = Array.Empty<StockInsight>() };
             DecorateLeveragePortfolio(playerId, state); // [실험] 풀베팅
+            DecorateSnipePortfolio(playerId, state); // 저격!
             return state;
         }
         public RuleResult TradeShares(RequestContext c, ShareOrder[] requested)

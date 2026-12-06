@@ -830,6 +830,7 @@ namespace BlackWhale.Flow
                 liquidationCount = StockMode && market is ILeverageMarket levered ? levered.LiquidatedThisTurn : 0,
                 leverageCompanies = StockMode && market is ILeverageMarket leverCos ? leverCos.LeveragedCompaniesThisTurn : new string[0],
                 liquidatedCompanies = StockMode && market is ILeverageMarket liqCos ? liqCos.LiquidatedCompaniesThisTurn : new string[0],
+                snipes = StockMode && market is ISnipeMarket sniper ? sniper.SnipesThisTurn : new SnipeEvent[0],
                 shareMarket = StockMode && turn > 0 ? Stock.GetShareMarket() : new CompanyShareState[0],
                 liveAssets = StockMode && turn > 0
                     ? (phase == Protocol.Result || phase == Protocol.Ended
