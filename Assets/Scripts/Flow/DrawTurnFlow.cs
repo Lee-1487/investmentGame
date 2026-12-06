@@ -90,6 +90,7 @@ namespace BlackWhale.Flow
         {
             if (!DrawTurnActive || view == null) return;
             view.drawing = Draw.OwnDrawing(player);
+            view.drawOwnLabel = Draw.OwnDrawingLabel(player);
             view.drawVote = Draw.Votes.FirstOrDefault(v => v.playerId == player)?.label;
             if ((phase != DrawRules.Phase && phase != DrawRules.VotePhase) || view.companies == null) return;
             foreach (var company in view.companies.Where(c => c != null))

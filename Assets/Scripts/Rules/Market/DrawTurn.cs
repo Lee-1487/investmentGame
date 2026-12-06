@@ -140,6 +140,9 @@ namespace BlackWhale.Rules
         public int[] OwnDrawing(string playerId)
             => drawingTurn && playerId != null && drawings.TryGetValue(playerId, out var points) ? (int[])points.Clone() : null;
 
+        public string OwnDrawingLabel(string playerId)
+            => drawingTurn && drawingClosed && playerId != null ? LabelOf(playerId) : null;
+
         public string WinnerLabel => drawingApplied ? LabelOf(drawAuthor) : null;
         public int WinnerVotes => drawingApplied ? drawWinnerVotes : 0;
         public int AmplifyPercent => drawingApplied ? drawAmplify : 100;

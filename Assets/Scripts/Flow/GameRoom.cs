@@ -310,7 +310,14 @@ namespace BlackWhale.Flow
                         : CommandResult.Fail(command, "REQUEST_ID_CONFLICT"));
                 if (command.type == "SEND_CHAT")
                 {
-                    CommandResult chatRes = ExecuteChat(member, command, receivedAtServerSeconds - origin - pausedSeconds);
+                    if (paused) return Reply(member.Id, CommandResult.Fail(command, ErrorCodes.GamePaused));
+                    if (phase == Protocol.Ended) return Reply(member.Id, CommandResult.Fail(command, "ROOM_ENDED"));
+                    string chatQuotaKey = member.Id + ":" + turn;
+                    counts.TryGetValue(chatQuotaKey, out int chatCount);
+                    if (chatCount >= 256) return Reply(member.Id, CommandResult.Fail(command, "RATE_LIMITED"));
+                    counts[chatQuotaKey] = chatCount + 1;
+                    double chatTime = phase == Protocol.Lobby ? 0 : Math.Max(0, Now);
+                    CommandResult chatRes = ExecuteChat(member, command, chatTime);
                     cache[key] = new Cached { Fingerprint = fingerprint, Result = Copy(chatRes) };
                     return Reply(member.Id, chatRes);
                 }
@@ -335,11 +342,40 @@ namespace BlackWhale.Flow
                 return Reply(member.Id, result);
             }
         }
+        private static string SanitizeChatText(string input, int maxCodeUnits)
+        {
+            string trimmed = (input ?? "").Replace("\r", " ").Replace("\n", " ").Trim();
+            if (trimmed.Length == 0) return "";
+            var sb = new System.Text.StringBuilder(Math.Min(trimmed.Length, maxCodeUnits));
+            for (int i = 0; i < trimmed.Length; i++)
+            {
+                char ch = trimmed[i];
+                if (char.IsHighSurrogate(ch))
+                {
+                    if (i + 1 < trimmed.Length && char.IsLowSurrogate(trimmed[i + 1]))
+                    {
+                        if (sb.Length + 2 > maxCodeUnits) break;
+                        sb.Append(ch);
+                        sb.Append(trimmed[++i]);
+                    }
+                    // 짝이 없는 상위 서로게이트는 UTF-8 인코딩 예외 방지를 위해 버린다
+                }
+                else if (char.IsLowSurrogate(ch))
+                {
+                    // 짝이 없는 하위 서로게이트도 버린다
+                }
+                else
+                {
+                    if (sb.Length + 1 > maxCodeUnits) break;
+                    sb.Append(ch);
+                }
+            }
+            return sb.ToString().Trim();
+        }
         private CommandResult ExecuteChat(Member member, Command command, double now)
         {
-            string raw = (command.payload?.chatText ?? "").Replace("\r", " ").Replace("\n", " ").Trim();
+            string raw = SanitizeChatText(command.payload?.chatText, 40);
             if (raw.Length == 0) return CommandResult.Fail(command, "INVALID_REQUEST");
-            if (raw.Length > 40) raw = raw.Substring(0, 40);
             Broadcast(new ServerMessage { type = "CHAT_MESSAGE", chat = new ChatMessage { playerId = member.Id, text = raw, serverSeconds = Math.Max(0, now) } });
             return Success(command);
         }
@@ -595,11 +631,15 @@ namespace BlackWhale.Flow
                 int day = Math.Min(30, (int)Math.Floor((now - phaseEnd + 30 * lobbySettings.daySeconds + StockRules.FinalDayPauseSeconds) / lobbySettings.daySeconds));
                 if (Stock.ProcessedDay < day) {
                     int liquidated = (market as ILeverageMarket)?.LiquidatedThisTurn ?? 0;
+                    int shortLiquidated = Stock.ShortLiquidatedThisTurn;
                     while (Stock.ProcessedDay < day) Stock.SimulateDay();
-                    // [실험] 풀베팅: 강제 청산이 나면 보유 현황과 "누군가 청산" 알림을 모두에게 바로 보낸다.
-                    // (내 화면이 "내가 청산됐다"를 알 수 있게 개인 화면을 먼저 보낸다)
+                    // [실험] 풀베팅·하락장 강제 종료 시 보유 현황과 공개 주식장(체결·잔여 수량)을 즉시 보낸다.
+                    // (내 화면이 강제 청산/종료를 먼저 알 수 있게 개인 화면을 먼저 보낸다)
                     SendAllViews();
-                    if (Stock.ProcessedDay >= 30 || ((market as ILeverageMarket)?.LiquidatedThisTurn ?? 0) != liquidated) PublishState();
+                    if (Stock.ProcessedDay >= 30
+                        || ((market as ILeverageMarket)?.LiquidatedThisTurn ?? 0) != liquidated
+                        || Stock.ShortLiquidatedThisTurn != shortLiquidated)
+                        PublishState();
                 }
             }
         }

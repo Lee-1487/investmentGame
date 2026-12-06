@@ -21,7 +21,7 @@ namespace BlackWhale.Rules
         public int maxExitDay = 30;
         public int minimumCompanyReturnBps = -10000;
         public long minimumAssets = 0;
-        public long comebackGrant = 1000;
+        public long comebackGrant = 10000000;
 
         public const int FullWeightBps = 10000;
         public const int BundlesPerCompany = 6;

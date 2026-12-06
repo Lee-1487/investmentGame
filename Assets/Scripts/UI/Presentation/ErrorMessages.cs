@@ -13,13 +13,14 @@ namespace BlackWhale.UI.Presentation
                 case "AUGMENT_ALREADY_CHOSEN": return "이미 증강 선택을 완료했습니다.";
                 case "AUGMENT_ALREADY_REROLLED": return "이 후보의 다시 뽑기는 이미 사용했습니다.";
                 case "NO_AUGMENT_CANDIDATES": return "새로 뽑을 증강 후보가 없습니다.";
-                case "LEVERAGE_USED": return "레버리지는 보유 중 최대 2회(턴당 1회)까지 쓸 수 있습니다.";
+                case "LEVERAGE_USED": return "풀베팅은 보유 중 1회(한 기업)만 사용할 수 있습니다.";
                 case "LEVERAGE_BANK": return "BANK에는 레버리지를 걸 수 없습니다.";
                 case "LEVERAGE_SWAP": return "교환 턴에는 레버리지를 쓸 수 없습니다.";
                 case "LEVERAGE_UNAVAILABLE": return "풀베팅 증강이 있어야 레버리지를 쓸 수 있습니다.";
                 case "DRAFT_SHARE_LIMIT": return "한 차례에는 새로 매수하는 수량을 합쳐 최대 15주까지 투자할 수 있습니다.";
                 case "INVALID_LOBBY_SETTINGS": return "코인은 0~999개, 정보 범위는 0~25일, 일차당 시간은 1~60초로 입력하세요. 공개 일수는 범위 안의 날짜 수 이하여야 합니다.";
                 case "SHARE_LIMIT": return "증강으로 정해진 해당 기업의 개인 보유 한도를 초과했습니다.";
+                case "SHORT_LIQUIDATED": return "투자금 손실 -50%로 강제 종료된 기업은 이번 턴에 다시 매도할 수 없습니다.";
                 case "PORTFOLIO_FULL": return "전체 보유량은 30주를 넘을 수 없습니다.";
                 case "INVALID_DRAWING": return "그림이 올바르지 않습니다. 다시 그려 주세요.";
                 case "OWN_DRAWING": return "내 그림에는 투표할 수 없습니다.";

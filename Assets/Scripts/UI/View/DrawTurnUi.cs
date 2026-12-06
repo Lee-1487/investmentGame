@@ -243,6 +243,7 @@ namespace BlackWhale.UI.View
         {
             Key = key; _cards.Clear();
             var s = _c.Store.Public; var mine = _c.Store.View?.drawing;
+            string ownLabel = DrawRules.NullIfEmpty(_c.Store.View?.drawOwnLabel);
             var title = UiKit.Label(root, "<b>그림 투표</b>  <size=15>진짜 주가가 될 그림 1장에 투표 · 내 그림은 못 찍음</size>", 24, Palette.Text, TextAnchor.UpperLeft);
             UiKit.Stretch(title.rectTransform); title.rectTransform.anchorMin = new Vector2(0, 1); title.rectTransform.offsetMin = new Vector2(8, -34); title.rectTransform.offsetMax = new Vector2(-8, -2);
             var rule = UiKit.Label(root, "1등 그림이 당선 · 몰표일수록 크게 요동(1표 ×1 · 2표 ×1.5 · 3표 ×2) · 동점이면 룰렛 · <color=#5CD17A>당선 그림을 찍으면 정보 코인 +" + DrawRules.VoteBonusCoins + "</color>"
@@ -252,7 +253,7 @@ namespace BlackWhale.UI.View
             var cards = s.draw?.cards ?? new DrawingCard[0];
             for (int i = 0; i < cards.Length; i++)
             {
-                var card = cards[i]; bool own = DrawFx.IsMineCard(card, mine);
+                var card = cards[i]; bool own = DrawFx.IsMineCard(card, mine, ownLabel);
                 var cell = UiKit.Rect(grid, "VoteCard_" + card.label);
                 UiKit.Anchor(cell, i % 2 / 2f, i < 2 ? .5f : 0, (i % 2 + 1) / 2f, i < 2 ? 1 : .5f, 4, 4);
                 var chartBox = UiKit.Rect(cell, "Chart"); UiKit.Stretch(chartBox, 0, 0, 150, 0);
@@ -388,24 +389,29 @@ namespace BlackWhale.UI.View
             return panel.rectTransform;
         }
 
-        private static bool IsMine(DrawingCard card, int[] mine) => mine != null && card?.points != null && DrawRules.VisiblePart(mine).SequenceEqual(card.points);
+        private static bool IsMine(DrawingCard card, int[] mine, string ownLabel = null)
+        {
+            if (card == null) return false;
+            if (!string.IsNullOrEmpty(ownLabel)) return card.label == ownLabel;
+            return mine != null && card.points != null && DrawRules.VisiblePart(mine).SequenceEqual(card.points);
+        }
 
-        public static bool IsMineCard(DrawingCard card, int[] mine) => IsMine(card, mine);
+        public static bool IsMineCard(DrawingCard card, int[] mine, string ownLabel = null) => IsMine(card, mine, ownLabel);
 
         /// <summary>
         /// 투표 결과 발표(정보 탐색 시작). 동점이었으면 룰렛이 돌다가 당선 그림에서 멈춘다(roulette = true일 때만).
         /// 당선 그림을 크게, 나머지는 작게. 어느 기업인지는 비밀.
         /// </summary>
-        public static void Winner(RectTransform screen, DrawTurnState draw, int[] mine, string myVote, bool roulette)
+        public static void Winner(RectTransform screen, DrawTurnState draw, int[] mine, string myVote, bool roulette, string ownLabel = null)
         {
             if (screen == null || draw?.cards == null || draw.cards.Length == 0 || string.IsNullOrEmpty(draw.winnerLabel)) return;
-            myVote = DrawRules.NullIfEmpty(myVote); mine = DrawRules.NullIfEmpty(mine);
+            myVote = DrawRules.NullIfEmpty(myVote); mine = DrawRules.NullIfEmpty(mine); ownLabel = DrawRules.NullIfEmpty(ownLabel);
             var root = Overlay(screen, "DrawWinner", 0);
             var winner = draw.cards.FirstOrDefault(c => c.label == draw.winnerLabel);
             int[] counts = draw.voteCounts ?? new int[0];
             int top = counts.Length == 0 ? 0 : counts.Max();
             var tied = draw.cards.Where((c, i) => i < counts.Length && counts[i] == top).Select(c => c.label).ToArray();
-            bool own = IsMine(winner, mine);
+            bool own = IsMine(winner, mine, ownLabel);
             string swing = draw.amplifyPercent > 100 ? " → 흔들림 <color=#E8892B><b>×" + (draw.amplifyPercent / 100f).ToString("0.#") + "</b></color>" : "";
             var title = Line(root, "<color=#E8892B><b>투표 결과</b></color>", 44, 260, 56);
             var result = Line(root, "", 34, 205, 50);

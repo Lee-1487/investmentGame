@@ -213,6 +213,7 @@ namespace BlackWhale.Shared
         int[] VoteCounts { get; }
         DrawingCard[] DrawingCards { get; }
         int[] OwnDrawing(string playerId);
+        string OwnDrawingLabel(string playerId);
         string DrawAuthor { get; }
         string DrawCompany { get; }
         string DrawAuthorLabel { get; }

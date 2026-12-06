@@ -18,6 +18,7 @@ namespace BlackWhale.UI.View
         private Text feedback;
         private Button close, complete;
         private Page page;
+        public bool IsOpen => page != Page.None;
         private string phaseKey = "", signature, abilityDraft = "", endReason = "";
         private int selectedSlot = -1;
         private AuctionModel auctionDraft, lastAuction;
@@ -153,7 +154,7 @@ namespace BlackWhale.UI.View
                     if (state.stockSystem)
                     {
                         Message("<b>기업별 주식 보유 현황</b>\n\n" + string.Join("\n\n", (state.shareMarket ?? new CompanyShareState[0]).Select(c =>
-                            "<b>" + c.companyId + "</b>" + (c.companyId == "BANK" ? " · 자동 예금\n" : " · 잔여 ■ ×" + (c.totalShares - c.owners.Sum(v => v.shares + v.reserved)) + "\n") + string.Join("   ", c.owners.Select(v => LiveScreenModels.Name(state, v.playerId) + " " + v.shares + "주")))));
+                            "<b>" + c.companyId + "</b>" + (c.companyId == "BANK" ? " · 자동 예금\n" : " · 잔여 ■ ×" + (c.totalShares - c.owners.Sum(v => Math.Abs(v.shares) + v.reserved)) + "\n") + string.Join("   ", c.owners.Select(v => LiveScreenModels.Name(state, v.playerId) + " " + (v.shares < 0 ? "매도 " + (-v.shares) + "주" : v.shares + "주"))))));
                         break;
                     }
                     if (state.phase == Protocol.Auction)

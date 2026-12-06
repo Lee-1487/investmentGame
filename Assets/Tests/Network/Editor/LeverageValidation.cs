@@ -145,20 +145,14 @@ namespace BlackWhale.Tests
             Check(m.UseLeverage(Live("P1"), "AI").ErrorCode == "LEVERAGE_USED", "second use in the same turn is blocked");
             m.LockPortfolios(); m.SettleTurn(new RequestContext("L", 1, Protocol.Reveal));
             m.BeginTurn(new RequestContext("L", 2, Protocol.Info), Players); m.BeginLiveTrading();
+            Check(m.UseLeverage(Live("P1", 2), "AI").ErrorCode == "LEVERAGE_USED", "second use is blocked after 1 use");
             var p2 = m.GetPortfolio("P1");
             var s2 = new PublicState { turn = 2, stockSystem = true, phase = Protocol.Investment };
-            Check(p2.leverageUses == 1 && LeverageRules.CanUse(s2, p2, "AI"), "second use is available on the next turn");
-            Check(m.UseLeverage(Live("P1", 2), "AI").Success, "second use succeeds on turn 2");
-            m.LockPortfolios(); m.SettleTurn(new RequestContext("L", 2, Protocol.Reveal));
-            m.BeginTurn(new RequestContext("L", 3, Protocol.Info), Players); m.BeginLiveTrading();
-            Check(m.UseLeverage(Live("P1", 3), "FOOD").ErrorCode == "LEVERAGE_USED", "third use is blocked after 2 uses");
-            var p3 = m.GetPortfolio("P1");
-            var s3 = new PublicState { turn = 3, stockSystem = true, phase = Protocol.Investment };
-            Check(p3.leverageUses == 2 && p3.leverageCompany == null && m.LeveragedThisTurn == 0, "turn 3: exhausted uses, button stays gone");
-            Check(!LeverageRules.CanUse(s3, p3, "AI"), "client hides the button after 2 uses");
+            Check(p2.leverageUses == 1 && p2.leverageCompany == null && m.LeveragedThisTurn == 0, "turn 2: exhausted uses, button stays gone");
+            Check(!LeverageRules.CanUse(s2, p2, "AI"), "client hides the button after 1 use");
             var fresh = new PortfolioState { augments = new[] { LeverageRules.Id } };
-            Check(LeverageRules.CanUse(s3, fresh, "AI") && LeverageRules.CanUse(s3, fresh, "BANK"), "client shows leverage for all companies including BANK before use");
-            s3.swapTurn = true; Check(!LeverageRules.CanUse(s3, fresh, "AI"), "client hides it in the swap turn");
+            Check(LeverageRules.CanUse(s2, fresh, "AI") && LeverageRules.CanUse(s2, fresh, "BANK"), "client shows leverage for all companies including BANK before use");
+            s2.swapTurn = true; Check(!LeverageRules.CanUse(s2, fresh, "AI"), "client hides it in the swap turn");
         }
 
         private sealed class Game
