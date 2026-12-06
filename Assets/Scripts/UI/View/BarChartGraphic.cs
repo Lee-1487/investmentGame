@@ -26,6 +26,10 @@ namespace BlackWhale.UI.View
         public static readonly Color32 UnknownOpenColor = new Color32(0x79, 0x65, 0x4B, 0xFF);
         public static readonly Color32 SubGridColor = new Color32(0x1F, 0x1A, 0x13, 0xFF);
         public static readonly Color32 HiddenColor = new Color32(0x9A, 0x81, 0x5F, 0x1C);
+        // 코인으로 직접 구매해 연 날짜: 테마 베이지로 살짝 밝힌 바탕 + 위쪽 띠(정보 구매 창·매수 창 공통, 턴이 바뀌면 그 턴의 구매 기록만 보여서 자연히 초기화)
+        public static readonly Color32 PurchasedColor = new Color32(0xD9, 0xC7, 0xA0, 0x26);
+        public static readonly Color32 PurchasedEdgeColor = new Color32(0xD9, 0xC7, 0xA0, 0x9A);
+        public static bool IsPurchased(DayBar bar) => !string.IsNullOrEmpty(bar.Source) && bar.Source.Contains(BlackWhale.UI.State.BundleSources.Purchased);
         public static readonly Color32 GridColor = new Color32(0x40, 0x35, 0x27, 0xFF);
         public static readonly Color32 BandColor = new Color32(0xFF, 0xFF, 0xFF, 0x30); // 선택 네모칸과 같은 색
         public static readonly Color32 BandEdgeColor = new Color32(0xFF, 0xFF, 0xFF, 0xCC);
@@ -434,6 +438,19 @@ namespace BlackWhale.UI.View
                 if (_hiddenTail && _bars[i].Day >= 26) continue;
                 float x0 = DayAxis.LeftX(_bars[i].Day, r.xMin, r.width);
                 Quad(vh, x0 + 0.5f, r.yMin, x0 + slot - 0.5f, r.yMax, HiddenColor);
+            }
+
+            // 코인으로 연 날짜: 이어진 날짜는 한 덩어리로 칠해서 '내가 산 구간'이 한눈에 보이게 한다.
+            for (int i = 0; i < _bars.Length; i++)
+            {
+                if (!IsPurchased(_bars[i])) continue;
+                int j = i;
+                while (j + 1 < _bars.Length && IsPurchased(_bars[j + 1]) && _bars[j + 1].Day == _bars[j].Day + 1) j++;
+                float px0 = DayAxis.LeftX(_bars[i].Day, r.xMin, r.width);
+                float px1 = DayAxis.LeftX(_bars[j].Day, r.xMin, r.width) + slot;
+                Quad(vh, px0, r.yMin, px1, r.yMax, PurchasedColor);
+                Quad(vh, px0, r.yMax - 2f, px1, r.yMax, PurchasedEdgeColor);
+                i = j;
             }
 
             // 클릭 가능한 날짜(진입 가능 범위 또는 청산 가능 범위). 미열람 음영 위에 겹쳐 그린다.
