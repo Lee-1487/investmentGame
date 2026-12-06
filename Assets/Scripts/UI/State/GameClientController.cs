@@ -360,11 +360,37 @@ namespace BlackWhale.UI.State
         public CommandStatus SendChat(string text)
         {
             if (Store.Public == null || Store.Public.phase == Protocol.Ended) return CommandStatus.NoState;
-            string clean = (text ?? "").Replace("\r", " ").Replace("\n", " ").Trim();
+            if (Store.Public.paused) return Block(ErrorCodes.GamePaused);
+            string clean = SanitizeChatText(text, 40);
             if (clean.Length == 0) return Block(ErrorCodes.InvalidRequest);
-            if (clean.Length > 40) clean = clean.Substring(0, 40);
             Send(CommandTypes.SendChat, new CommandPayload { chatText = clean }, notify: false);
             return CommandStatus.Sent;
+        }
+
+        private static string SanitizeChatText(string input, int maxCodeUnits)
+        {
+            string trimmed = (input ?? "").Replace("\r", " ").Replace("\n", " ").Trim();
+            if (trimmed.Length == 0) return "";
+            var sb = new System.Text.StringBuilder(Math.Min(trimmed.Length, maxCodeUnits));
+            for (int i = 0; i < trimmed.Length; i++)
+            {
+                char ch = trimmed[i];
+                if (char.IsHighSurrogate(ch))
+                {
+                    if (i + 1 < trimmed.Length && char.IsLowSurrogate(trimmed[i + 1]))
+                    {
+                        if (sb.Length + 2 > maxCodeUnits) break;
+                        sb.Append(ch);
+                        sb.Append(trimmed[++i]);
+                    }
+                }
+                else if (!char.IsLowSurrogate(ch))
+                {
+                    if (sb.Length + 1 > maxCodeUnits) break;
+                    sb.Append(ch);
+                }
+            }
+            return sb.ToString().Trim();
         }
 
         public CommandStatus RefreshPlayerView()

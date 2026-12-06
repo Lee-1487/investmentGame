@@ -263,9 +263,12 @@ namespace BlackWhale.Rules
                     .SelectMany(p => p.own.Investments.Where(i => i.companyId == id).Select(i => new RevealedInvestment {
                         playerId = p.player, returnBps = StockEnabled ? StockHistoryRate(p.player, id, context.Turn) : Settlement.CompanyReturnBps(book, i, rules),
                         shares = StockEnabled ? StockSharesForHistory(p.player, id, context.Turn) : 0,
-                        // 주식 모드 매수가 = 진입일 봉의 종가(양봉이면 맨 위, 음봉이면 맨 아래)
-                        intervals = i.intervals.Select(v => new RevealedTrade { entryDay = v.entryDay, exitDay = v.exitDay,
-                            returnBps = StockEnabled ? Settlement.ReturnBps(10000 + book.ChangeBps(id, v.entryDay), 10000 + book.ChangeBps(id, v.exitDay)) : book.ChangeBps(id, v.exitDay) - book.ChangeBps(id, rules.entryAtOpen ? Math.Max(0, v.entryDay - 1) : v.entryDay) }).ToArray()
+                        // 주식 모드 보유 구간 [entryDay, exitDay]는 entryDay-1 종가 → exitDay 종가의 퍼센트포인트 합산(공매도는 부호 반전)
+                        intervals = i.intervals.Select(v => {
+                            int rawDiff = book.ChangeBps(id, v.exitDay) - book.ChangeBps(id, StockEnabled || rules.entryAtOpen ? Math.Max(0, v.entryDay - 1) : v.entryDay);
+                            if (StockEnabled && StockWasShort(p.player, id, context.Turn)) rawDiff = -rawDiff;
+                            return new RevealedTrade { entryDay = v.entryDay, exitDay = v.exitDay, returnBps = rawDiff };
+                        }).ToArray()
                     })).ToArray() }).ToArray();
         }
 
@@ -379,6 +382,8 @@ namespace BlackWhale.Rules
                     playerId = r.Key,
                     totalAssets = assets[r.Key],
                     turnReturnBps = lastTurnReturn[r.Key],
+                    bestTurnReturnBps = bestTurnReturn.TryGetValue(r.Key, out var best) ? best : lastTurnReturn[r.Key],
+                    hasBestTurnReturn = true,
                     cumulativeProfit = assets[r.Key] - rules.initialAssets,
                     cumulativeReturnBps = Settlement.ReturnBps(rules.initialAssets, assets[r.Key]),
                     turnBaseProfit = settledPlayers.TryGetValue(turn, out var detail) ? detail.FirstOrDefault(p => p.playerId == r.Key)?.baseProfit ?? 0 : 0,
@@ -404,7 +409,7 @@ namespace BlackWhale.Rules
             return new Scoreboard { turn = board.turn, phase = board.phase, rankingFinalForTurn = board.rankingFinalForTurn,
                 gameComplete = board.gameComplete, winnerPlayerId = board.winnerPlayerId,
                 rows = board.rows.Select(r => new ScoreRow { rank = r.rank, playerId = r.playerId,
-                    totalAssets = r.totalAssets, turnReturnBps = r.turnReturnBps, cumulativeProfit = r.cumulativeProfit,
+                    totalAssets = r.totalAssets, turnReturnBps = r.turnReturnBps, bestTurnReturnBps = r.bestTurnReturnBps, hasBestTurnReturn = r.hasBestTurnReturn, cumulativeProfit = r.cumulativeProfit,
                     cumulativeReturnBps = r.cumulativeReturnBps,
                     turnBaseProfit = r.turnBaseProfit, augmentBonus = r.augmentBonus, augmentBonusReturnBps = r.augmentBonusReturnBps,
                     returnHistory = r.returnHistory.Select(h => new ReturnPoint { turn = h.turn, returnBps = h.returnBps }).ToArray(),

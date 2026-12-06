@@ -47,7 +47,7 @@ namespace BlackWhale.UI.View
             UiKit.Anchor(trend, 0.56f, 0.42f, 1, 1);
             trend.offsetMin = new Vector2(6, 4);
             trend.offsetMax = new Vector2(0, -46);
-            BuildTrend(trend, m, "턴 수익률 추이");
+            BuildTrend(trend, m, "누적 수익률 추이");
 
             var events = UiKit.Rect(_root, "Events");
             UiKit.Anchor(events, 0.56f, 0, 1, 0.42f);
@@ -337,7 +337,7 @@ namespace BlackWhale.UI.View
             UiKit.Anchor(trend, 0, 0, 1, 0.42f);
             trend.offsetMin = new Vector2(0, 22);
             trend.offsetMax = new Vector2(0, -8);
-            BuildTrend(trend, m, _turnCount + "턴 동안의 턴 수익률");
+            BuildTrend(trend, m, _turnCount + "턴 동안의 누적 수익률");
 
             var note = UiKit.Label(_root, string.IsNullOrEmpty(m.FinalNote)
                     ? "동점이면 최종 자산 → 남은 코인 → 최고 단일 턴 수익률 → 시작 추첨 순서로 순위를 정합니다(판정은 서버)."

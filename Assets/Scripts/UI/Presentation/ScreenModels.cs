@@ -41,8 +41,9 @@ namespace BlackWhale.UI.Presentation
         public long TotalAssets;
         public long? PrevTotalAssets;            // 직전 턴 총자산(연출용 숫자 세기). 모르면 null
         public int TurnReturnBps, CumulativeReturnBps;
+        public int? BestTurnReturnBps;
         public long CumulativeProfit;
-        public List<KeyValuePair<int, int>> History = new List<KeyValuePair<int, int>>(); // (턴, 턴 수익률 bps)
+        public List<KeyValuePair<int, int>> History = new List<KeyValuePair<int, int>>(); // (턴, 누적 수익률 bps)
         public bool IsMe;
         public string SwapAccountId;
         public int SwapReturnBps;
@@ -50,7 +51,7 @@ namespace BlackWhale.UI.Presentation
 
         public int RankDelta => PrevRank <= 0 ? 0 : PrevRank - Rank; // +면 상승
 
-        public int? BestTurnBps => History.Count == 0 ? (int?)null : History.Max(h => h.Value);
+        public int? BestTurnBps => BestTurnReturnBps ?? (History.Count == 0 ? (int?)null : History.Max(h => h.Value));
     }
 
     public sealed class ScoreboardModel
@@ -95,6 +96,7 @@ namespace BlackWhale.UI.Presentation
                     TotalAssets = r.totalAssets,
                     PrevTotalAssets = prevAsset,
                     TurnReturnBps = r.turnReturnBps,
+                    BestTurnReturnBps = r.hasBestTurnReturn ? r.bestTurnReturnBps : (int?)null,
                     CumulativeReturnBps = r.cumulativeReturnBps,
                     CumulativeProfit = r.cumulativeProfit,
                     History = (r.returnHistory ?? new ReturnPoint[0]).Where(h => h != null)

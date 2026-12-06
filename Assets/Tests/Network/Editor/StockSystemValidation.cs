@@ -570,20 +570,20 @@ namespace BlackWhale.Tests
             Check(m.SetPosition(new RequestContext("DOWN", 1, Protocol.Investment, "P2"), new ShareOrder { companyId = "AI", targetShares = -1 }).ErrorCode == "SHARE_LIMIT", "short requires downturn explorer");
             Check(m.SetPosition(new RequestContext("DOWN", 1, Protocol.Investment, "P1"), new ShareOrder { companyId = "AI", targetShares = 1 }).ErrorCode == "SHARE_LIMIT", "downturn explorer trades non-BANK stocks in short-only mode");
             Check(m.SetPosition(new RequestContext("DOWN", 1, Protocol.Investment, "P1"), new ShareOrder { companyId = "BANK", targetShares = -1 }).ErrorCode == "SHARE_LIMIT", "BANK cannot be shorted");
-            // P1은 AI 7주 숏 진입(-7, 개인 한도 7주), P2는 AI 10주 롱 진입(+10), P3는 잔여 3주까지 가능(4주 거절)
-            Check(m.SetPosition(new RequestContext("DOWN", 1, Protocol.Investment, "P1"), new ShareOrder { companyId = "AI", targetShares = -8 }).ErrorCode == "SHARE_LIMIT", "downturn explorer personal limit is 7 shares");
-            Check(m.SetPosition(new RequestContext("DOWN", 1, Protocol.Investment, "P1"), new ShareOrder { companyId = "AI", targetShares = -7 }).Success, "short entry from zero");
+            // P1은 AI 10주 숏 진입(-10, 개인 한도 10주), P2는 AI 10주 롱 진입(+10), P3는 잔여 0주(1주 거절)
+            Check(m.SetPosition(new RequestContext("DOWN", 1, Protocol.Investment, "P1"), new ShareOrder { companyId = "AI", targetShares = -11 }).ErrorCode == "SHARE_LIMIT", "downturn explorer personal limit is 10 shares");
+            Check(m.SetPosition(new RequestContext("DOWN", 1, Protocol.Investment, "P1"), new ShareOrder { companyId = "AI", targetShares = -10 }).Success, "short entry from zero");
             Check(m.SetPosition(new RequestContext("DOWN", 1, Protocol.Investment, "P2"), new ShareOrder { companyId = "AI", targetShares = 10 }).Success, "long entry shares remaining supply");
-            Check(m.SetPosition(new RequestContext("DOWN", 1, Protocol.Investment, "P3"), new ShareOrder { companyId = "AI", targetShares = 4 }).ErrorCode == "INSUFFICIENT_SHARES", "short and long share the 20-share supply");
-            Check(m.GetPortfolio("P1").usedSlots == 7 && m.GetPortfolio("P1").holdings.Single(h => h.companyId == "AI").activeShares == -7, "short occupies slots as negative activeShares");
+            Check(m.SetPosition(new RequestContext("DOWN", 1, Protocol.Investment, "P3"), new ShareOrder { companyId = "AI", targetShares = 1 }).ErrorCode == "INSUFFICIENT_SHARES", "short and long share the 20-share supply");
+            Check(m.GetPortfolio("P1").usedSlots == 10 && m.GetPortfolio("P1").holdings.Single(h => h.companyId == "AI").activeShares == -10, "short occupies slots as negative activeShares");
             // 1~2일(-2000bps): 숏 P1은 +2000bps 수익, 3일(+500bps): 숏 P1은 -500bps 손실
             m.SimulateDay(); m.SimulateDay();
             var restore = m.CaptureDeveloperCheckpoint("DOWN");
             m.SimulateDay(); restore();
-            Check(m.ProcessedDay == 2 && m.GetPortfolio("P1").holdings.Single(h => h.companyId == "AI").activeShares == -7, "checkpoint preserves short position");
+            Check(m.ProcessedDay == 2 && m.GetPortfolio("P1").holdings.Single(h => h.companyId == "AI").activeShares == -10, "checkpoint preserves short position");
             m.SimulateDay(); // day 3 (+500 -> short loses 500)
             m.SimulateDay(); // day 4 (-800 -> short gains 800)
-            // day 4 종가 이후 숏 전량 청산(0주) -> 5일(+400) 상승 손실 회피
+            // day 4 종가 이후 숏 전량 청산(0주) -> 5일(+400) 상승 손실 회피, 하락 수익 2.5배 확정
             Check(m.SetPosition(new RequestContext("DOWN", 1, Protocol.Investment, "P1"), new ShareOrder { companyId = "AI", targetShares = 0 }).Success, "cover short back to zero");
             Check(m.GetPortfolio("P1").usedSlots == 0, "covering short frees slots");
             for (int day = 5; day <= 30; day++) m.SimulateDay();
@@ -591,11 +591,41 @@ namespace BlackWhale.Tests
             long estimate = m.GetLiveAssets().Single(v => v.playerId == "P1").totalAssets;
             m.SettleTurn(new RequestContext("DOWN", 1, Protocol.Reveal));
             var detail = m.GetSettlementDetail(1);
-            int expectedShortBps = -(-1000 - 1000 + 500 - 800); // +2300 bps
+            int expectedShortBps = -(-1000 - 1000 + 500 - 800) * StockRules.DownturnMultiplierPct / 100; // +2300 * 2.5 = +5750 bps
             int expectedLongBps = deltas.Sum(); // -1900 bps
-            Check(detail.Single(p => p.playerId == "P1").companyProfits.Single(c => c.companyId == "AI").returnBps == expectedShortBps, "short gains on drops and loses on rises");
+            Check(detail.Single(p => p.playerId == "P1").companyProfits.Single(c => c.companyId == "AI").returnBps == expectedShortBps, "short profit is multiplied 2.5x on drops");
             Check(detail.Single(p => p.playerId == "P2").companyProfits.Single(c => c.companyId == "AI").returnBps == expectedLongBps, "long retains raw market return");
+            var revealedAi = m.GetRevealedMarket(new RequestContext("DOWN", 1, Protocol.Reveal)).Single(c => c.companyId == "AI").investments;
+            Check(revealedAi.Single(p => p.playerId == "P1").intervals.Single().returnBps == 2300, "revealed short trade interval uses additive percentage points with flipped short sign");
+            Check(revealedAi.Single(p => p.playerId == "P2").intervals.Single().returnBps == expectedLongBps, "revealed long trade interval includes entry day move without ratio distortion");
             Check(detail.Single(p => p.playerId == "P1").endingAssets == estimate && m.GetWindow(1, "AI", 30, 1)[0] == expectedLongBps, "live estimate matches settlement and chart remains unchanged");
+            // 하락장 탐색기 손실 2.5배 + 누적 -50%(주가 +20% 상승) 강제 종료 검증
+            {
+                var squeezeUp = Enumerable.Range(0, 31).Select(d => 500 * d).ToArray(); // 하루 +5% 상승 (2.5배 숏 손실 -12.5%/일 -> 4일차 -50% 도달)
+                var apply = typeof(MarketService).GetMethod("ApplyDrawnMarket", BindingFlags.Instance | BindingFlags.NonPublic);
+                var sq = MarketService.CreateStockSystem(41); sq.BeginTurn(new RequestContext("SQ", 1, Protocol.Info), Players);
+                apply.Invoke(sq, new object[] { "AI", squeezeUp, new int[31] });
+                sq.BeginLiveTrading();
+                OwnedAugments(sq, "P1").Add("DOWNTURN_EXPLORER");
+                OwnedAugments(sq, "P2").Add("DOWNTURN_EXPLORER");
+                Check(sq.SetPosition(new RequestContext("SQ", 1, Protocol.Investment, "P1"), new ShareOrder { companyId = "AI", targetShares = -10 }).Success, "P1 short 10 before squeeze");
+                Check(sq.SetPosition(new RequestContext("SQ", 1, Protocol.Investment, "P2"), new ShareOrder { companyId = "AI", targetShares = -10 }).Success, "P2 short 10 before squeeze");
+                sq.SimulateDay(); sq.SimulateDay(); // +10% 상승 -> 숏 2.5배 손실 -25% (생존)
+                Check(sq.GetPortfolio("P1").holdings.Single(h => h.companyId == "AI").shortReturnBps == -2500, "shortReturnBps reflects 2.5x leveraged loss (-25%)");
+                // P2는 -25%에서 조기 손절 청산 -> 손실 2.5배(-2500bps)가 그대로 확정되어야 함
+                Check(sq.SetPosition(new RequestContext("SQ", 1, Protocol.Investment, "P2"), new ShareOrder { companyId = "AI", targetShares = 0 }).Success, "P2 early cover at -25%");
+                sq.SimulateDay(); // day 3: +15% 상승 -> 숏 -37.5% (아직 생존)
+                Check(sq.GetPortfolio("P1").holdings.Single(h => h.companyId == "AI").activeShares == -10 && !sq.GetPortfolio("P1").holdings.Single(h => h.companyId == "AI").shortLiquidated, "short survives at -37.5% (+15% rise)");
+                sq.SimulateDay(); // day 4: +20% 상승 -> 2.5배 누적 -50% 강제 종료!
+                var sqHold = sq.GetPortfolio("P1").holdings.Single(h => h.companyId == "AI");
+                Check(sqHold.activeShares == 0 && sqHold.shortLiquidated, "short forcibly liquidated at -50% (+20% rise)");
+                Check(sq.SetPosition(new RequestContext("SQ", 1, Protocol.Investment, "P1"), new ShareOrder { companyId = "AI", targetShares = -1 }).ErrorCode == "SHORT_LIQUIDATED", "re-shorting liquidated company is blocked for the turn");
+                sq.LockPortfolios(); sq.SettleTurn(new RequestContext("SQ", 1, Protocol.Reveal));
+                int p1Bps = sq.GetSettlementDetail(1).Single(p => p.playerId == "P1").companyProfits.Single(c => c.companyId == "AI").returnBps;
+                int p2Bps = sq.GetSettlementDetail(1).Single(p => p.playerId == "P2").companyProfits.Single(c => c.companyId == "AI").returnBps;
+                Check(p1Bps == -5000, "forced liquidation settles exact 2.5x loss at -50% (" + p1Bps + ")");
+                Check(p2Bps == -2500, "early cover before liquidation retains exact 2.5x loss at -25% (" + p2Bps + ")");
+            }
             Check(StockRules.Augments.All(id => StockRules.Description(id).Length > 0 && StockRules.Category(id).Length > 0)
                 && StockRules.Augments.All(id => StockRules.Category(id) != "(공격)"), "all active augments are classified; no attack augment exists");
         }
@@ -754,7 +784,7 @@ namespace BlackWhale.Tests
             Check(trade("P1", "AI", 16).ErrorCode == "SHARE_LIMIT" && trade("P2", "AI", 6).ErrorCode == "INSUFFICIENT_SHARES", "personal and total supply bounds remain atomic");
             var portfolio = m.GetPortfolio("P1");
             Check(portfolio.LimitFor("AI") == 15 && portfolio.LimitFor("BIO") == 15 && portfolio.LimitFor("FOOD") == 15, "major shareholder expands every company limit to 15");
-            // 대주주 11주 이상 양수 수익 2배 검증 (10주 이하는 1배, 손실 미증폭)
+            // 대주주 10주 초과분(11~15주 중 초과 1~5주) 양수 수익만 2.5배 검증 (10주 이하는 1배, 손실 미증폭)
             foreach (bool loss in new[] { false, true })
             foreach (int shares in new[] { 10, 11, 15 })
             {
@@ -769,9 +799,13 @@ namespace BlackWhale.Tests
                 var detail = ms.GetSettlementDetail(1);
                 int boosted = detail.Single(p => p.playerId == "P1").companyProfits.Single(c => c.companyId == "AI").returnBps;
                 int normal = detail.Single(p => p.playerId == "P2").companyProfits.Single(c => c.companyId == "AI").returnBps;
-                Check(boosted == (shares >= 11 && !loss ? normal * 250 / 100 : normal), "major shareholder applies 2.5x positive return at 11+ shares without amplifying losses");
+                int excess = Math.Max(0, shares - StockRules.PersonalLimit);
+                int expected = excess > 0 && !loss
+                    ? (int)Math.Round(normal * (shares + excess * (StockRules.MajorExcessMultiplier - 1m)) / shares)
+                    : normal;
+                Check(Math.Abs(boosted - expected) <= 2, "major shareholder applies 4x only to excess shares above 10 (2x overall at 15 shares: " + boosted + " vs " + expected + ")");
             }
-            // 대주주 부분 매도 검증: 1~10일 11주(+10%), 11~30일 5주(+20%) -> 11주 보유했던 1~10일만 2.5배, 5주 보유한 11~30일은 1배
+            // 대주주 부분 매도 검증: 1~10일 11주(+10%, 초과 1주만 4배), 11~30일 5주(+20%, 1배)
             {
                 var exactUp = Enumerable.Range(0, 31).Select(d => 3000 * d / 30).ToArray();
                 var apply = typeof(MarketService).GetMethod("ApplyDrawnMarket", BindingFlags.Instance | BindingFlags.NonPublic);
@@ -785,9 +819,10 @@ namespace BlackWhale.Tests
                 Check(ms.SetPosition(new RequestContext("MP", 1, Protocol.Investment, "P1"), new ShareOrder { companyId = "AI", targetShares = 5 }).Success, "reduce to 5");
                 Check(!ms.GetPortfolio("P1").holdings.Single(h => h.companyId == "AI").majorShareholderReady, "not ready below 11 shares");
                 ms.LockPortfolios(); ms.SettleTurn(new RequestContext("MP", 1, Protocol.Reveal));
-                // 1~10일: 11주 * 0.10 = 1.1칸 -> 2.5배(2.75칸), 11~30일: 5주 * 0.20 = 1.0칸(1배) => 총 3.75칸 / 11주 = 3409bps
+                // 1~10일: 기본 1.1칸 + 초과 1주 보너스 0.30칸 = 1.40칸, 11~30일: 5주 * 0.20 = 1.0칸 => 총 2.40칸 / 11주 = 2182bps
+                Check(ms.GetPortfolio("P1").holdings.Single(h => h.companyId == "AI").estimatedAugmentBonus > 0, "live estimatedAugmentBonus includes MAJOR_SHAREHOLDER bonus");
                 int partialBps = ms.GetSettlementDetail(1).Single(p => p.playerId == "P1").companyProfits.Single(c => c.companyId == "AI").returnBps;
-                Check(Math.Abs(partialBps - 3409) <= 2, "major shareholder boosts only days held at 11+ shares (" + partialBps + ")");
+                Check(Math.Abs(partialBps - 2182) <= 2, "major shareholder boosts only excess shares on 11+ days (" + partialBps + ")");
             }
             var info = new SharedInformationService(m); info.GrantTurnCoins(new RequestContext("E", 1, Protocol.Info), Players); info.PrepareRandomInformation(new RequestContext("E", 1, Protocol.Info));
             int before = info.GetCoins("E", "P1");
@@ -837,6 +872,41 @@ namespace BlackWhale.Tests
                 int ltBps = lt.GetSettlementDetail(1).Single(p => p.playerId == "P1").companyProfits.Single(c => c.companyId == "AI").returnBps;
                 Check(Math.Abs(ltBps - 2050) <= 2, "rebuy session after full sell does not inherit LONG_TERM 2x (" + ltBps + ")");
 
+                // 장기 투자의 힘 최대 2개 기업 제한 검증 (3기업 동시 10일 보유 + 순차 청산해도 3번째 기업은 1배)
+                var lt2 = MarketService.CreateStockSystem(41); lt2.BeginTurn(new RequestContext("LT2", 1, Protocol.Info), Players);
+                foreach (string co in new[] { "AI", "BIO", "FOOD" })
+                    apply.Invoke(lt2, new object[] { co, exactUp, new int[31] });
+                lt2.BeginLiveTrading();
+                OwnedAugments(lt2, "P1").Add("LONG_TERM");
+                foreach (string pl in new[] { "P1", "P2" })
+                {
+                    Check(lt2.SetPosition(new RequestContext("LT2", 1, Protocol.Investment, pl), new ShareOrder { companyId = "AI", targetShares = 5 }).Success, "lt2 AI " + pl);
+                    Check(lt2.SetPosition(new RequestContext("LT2", 1, Protocol.Investment, pl), new ShareOrder { companyId = "BIO", targetShares = 4 }).Success, "lt2 BIO " + pl);
+                    Check(lt2.SetPosition(new RequestContext("LT2", 1, Protocol.Investment, pl), new ShareOrder { companyId = "FOOD", targetShares = 3 }).Success, "lt2 FOOD " + pl);
+                }
+                for (int d = 0; d < 10; d++) lt2.SimulateDay();
+                var p1Lt2 = lt2.GetPortfolio("P1");
+                Check(p1Lt2.holdings.Single(h => h.companyId == "AI").longTermReady
+                    && p1Lt2.holdings.Single(h => h.companyId == "BIO").longTermReady
+                    && !p1Lt2.holdings.Single(h => h.companyId == "FOOD").longTermReady, "LONG_TERM applies to at most 2 companies simultaneously");
+                // AI, BIO 순차 전량 청산 후에도 FOOD는 3번째 기업이므로 2배 적용 불가
+                foreach (string pl in new[] { "P1", "P2" })
+                {
+                    Check(lt2.SetPosition(new RequestContext("LT2", 1, Protocol.Investment, pl), new ShareOrder { companyId = "AI", targetShares = 0 }).Success, "sell AI " + pl);
+                    Check(lt2.SetPosition(new RequestContext("LT2", 1, Protocol.Investment, pl), new ShareOrder { companyId = "BIO", targetShares = 0 }).Success, "sell BIO " + pl);
+                }
+                Check(!lt2.GetPortfolio("P1").holdings.Single(h => h.companyId == "FOOD").longTermReady, "third company stays ineligible after 2 companies already realized LONG_TERM");
+                lt2.LockPortfolios(); lt2.SettleTurn(new RequestContext("LT2", 1, Protocol.Reveal));
+                var lt2P1 = lt2.GetSettlementDetail(1).Single(p => p.playerId == "P1").companyProfits;
+                var lt2P2 = lt2.GetSettlementDetail(1).Single(p => p.playerId == "P2").companyProfits;
+                int aiBase = lt2P2.Single(c => c.companyId == "AI").returnBps;
+                int bioBase = lt2P2.Single(c => c.companyId == "BIO").returnBps;
+                int foodBase = lt2P2.Single(c => c.companyId == "FOOD").returnBps;
+                Check(aiBase > 0 && bioBase > 0 && foodBase == 3000, "baseline positive returns for AI/BIO/FOOD (" + aiBase + "," + bioBase + "," + foodBase + ")");
+                Check(lt2P1.Single(c => c.companyId == "AI").returnBps == aiBase * 2
+                    && lt2P1.Single(c => c.companyId == "BIO").returnBps == bioBase * 2, "top 2 companies receive LONG_TERM 2x");
+                Check(lt2P1.Single(c => c.companyId == "FOOD").returnBps == foodBase, "third company receives plain 1x return (not 2x)");
+
                 var sb = MarketService.CreateStockSystem(41); sb.BeginTurn(new RequestContext("SB", 1, Protocol.Info), Players);
                 apply.Invoke(sb, new object[] { "AI", exactUp, new int[31] });
                 sb.BeginLiveTrading();
@@ -847,11 +917,108 @@ namespace BlackWhale.Tests
                 Check(sb.SetPosition(new RequestContext("SB", 1, Protocol.Investment, "P1"), new ShareOrder { companyId = "AI", targetShares = 1 }).Success, "steady buy day 1");
                 sb.SimulateDay();
                 Check(sb.SetPosition(new RequestContext("SB", 1, Protocol.Investment, "P1"), new ShareOrder { companyId = "AI", targetShares = 2 }).Success, "steady buy day 2");
-                for (int d = 0; d < 11; d++) sb.SimulateDay();
+                sb.SimulateDay();
+                Check(!sb.GetPortfolio("P1").holdings.Single(h => h.companyId == "AI").steadyBuyReady, "2 buy days is not enough for STEADY_BUY (requires 3)");
+                Check(sb.SetPosition(new RequestContext("SB", 1, Protocol.Investment, "P1"), new ShareOrder { companyId = "AI", targetShares = 3 }).Success, "steady buy day 3");
+                for (int d = 0; d < 12; d++) sb.SimulateDay(); // 총 14일 보유
+                Check(!sb.GetPortfolio("P1").holdings.Single(h => h.companyId == "AI").steadyBuyReady, "14 held days is not enough for STEADY_BUY (requires 15)");
+                sb.SimulateDay(); // 15일차 충족
+                Check(sb.GetPortfolio("P1").holdings.Single(h => h.companyId == "AI").steadyBuyReady, "3 buy days + 15 held days activates STEADY_BUY");
                 Check(sb.SetPosition(new RequestContext("SB", 1, Protocol.Investment, "P1"), new ShareOrder { companyId = "AI", targetShares = 0 }).Success, "steady buy exit");
                 sb.LockPortfolios(); sb.SettleTurn(new RequestContext("SB", 1, Protocol.Reveal));
                 int sbBps = sb.GetSettlementDetail(1).Single(p => p.playerId == "P1").companyProfits.Single(c => c.companyId == "AI").returnBps;
-                Check(Math.Abs(sbBps - 1190) <= 2, "STEADY_BUY multiplies only its own holding session, not earlier swing trades (" + sbBps + ")");
+                // 앞 스윙 0.50 + 새 세션 0.42 * 3 = 1.76 / 10주 = 1760bps
+                Check(Math.Abs(sbBps - 1760) <= 2, "STEADY_BUY multiplies only its own holding session, not earlier swing trades (" + sbBps + ")");
+
+                // 끝까지 보유 상위 1기업 한정 4배 + 미충족/실격 고수량 종목에 밀리지 않음 검증
+                var hte = MarketService.CreateStockSystem(41); hte.BeginTurn(new RequestContext("HTE", 1, Protocol.Info), Players);
+                apply.Invoke(hte, new object[] { "AI", exactUp, new int[31] });
+                apply.Invoke(hte, new object[] { "BIO", exactUp, new int[31] });
+                apply.Invoke(hte, new object[] { "FOOD", exactUp, new int[31] });
+                hte.BeginLiveTrading();
+                OwnedAugments(hte, "P1").Add("HOLD_TO_END");
+                foreach (string pl in new[] { "P1", "P2" })
+                {
+                    Check(hte.SetPosition(new RequestContext("HTE", 1, Protocol.Investment, pl), new ShareOrder { companyId = "AI", targetShares = 8 }).Success, "hte AI " + pl);
+                    Check(hte.SetPosition(new RequestContext("HTE", 1, Protocol.Investment, pl), new ShareOrder { companyId = "BIO", targetShares = 5 }).Success, "hte BIO " + pl);
+                }
+                for (int d = 0; d < 25; d++) hte.SimulateDay();
+                // 25일차에 FOOD를 10주(AI보다 많지만 5일만 보유) 매수해도, 30일 완주한 AI가 밀리지 않고 4배를 받아야 함
+                foreach (string pl in new[] { "P1", "P2" })
+                    Check(hte.SetPosition(new RequestContext("HTE", 1, Protocol.Investment, pl), new ShareOrder { companyId = "FOOD", targetShares = 10 }).Success, "hte late FOOD " + pl);
+                hte.LockPortfolios(); hte.SettleTurn(new RequestContext("HTE", 1, Protocol.Reveal));
+                var hteHold = hte.GetPortfolio("P1").holdings;
+                Check(hteHold.Single(h => h.companyId == "AI").holdToEndReady
+                    && !hteHold.Single(h => h.companyId == "BIO").holdToEndReady
+                    && !hteHold.Single(h => h.companyId == "FOOD").holdToEndReady, "HOLD_TO_END picks qualified top 1 company over late-bought higher-share stock");
+                var hteP1 = hte.GetSettlementDetail(1).Single(p => p.playerId == "P1").companyProfits;
+                var hteP2 = hte.GetSettlementDetail(1).Single(p => p.playerId == "P2").companyProfits;
+                int hteAiBase = hteP2.Single(c => c.companyId == "AI").returnBps;
+                int hteBioBase = hteP2.Single(c => c.companyId == "BIO").returnBps;
+                Check(hteAiBase > 0 && hteBioBase > 0, "HOLD_TO_END baseline positive (" + hteAiBase + "," + hteBioBase + ")");
+                Check(hteP1.Single(c => c.companyId == "AI").returnBps == hteAiBase * 4, "qualified top 1 company gets HOLD_TO_END 4x");
+                Check(hteP1.Single(c => c.companyId == "BIO").returnBps == hteBioBase, "second company gets plain 1x under HOLD_TO_END");
+
+                // 분할 매수 최대 2기업 제한 검증 (3기업 모두 3회 매수+15일 보유 후 순차 청산해도 3번째 기업은 1배)
+                var sbCap = MarketService.CreateStockSystem(41); sbCap.BeginTurn(new RequestContext("SBC", 1, Protocol.Info), Players);
+                foreach (string co in new[] { "AI", "BIO", "FOOD" })
+                    apply.Invoke(sbCap, new object[] { co, exactUp, new int[31] });
+                sbCap.BeginLiveTrading();
+                OwnedAugments(sbCap, "P1").Add("STEADY_BUY");
+                for (int buy = 1; buy <= 3; buy++)
+                {
+                    foreach (string pl in new[] { "P1", "P2" })
+                    {
+                        Check(sbCap.SetPosition(new RequestContext("SBC", 1, Protocol.Investment, pl), new ShareOrder { companyId = "AI", targetShares = buy + 2 }).Success, "sbc AI " + buy);
+                        Check(sbCap.SetPosition(new RequestContext("SBC", 1, Protocol.Investment, pl), new ShareOrder { companyId = "BIO", targetShares = buy + 1 }).Success, "sbc BIO " + buy);
+                        Check(sbCap.SetPosition(new RequestContext("SBC", 1, Protocol.Investment, pl), new ShareOrder { companyId = "FOOD", targetShares = buy }).Success, "sbc FOOD " + buy);
+                    }
+                    sbCap.SimulateDay();
+                }
+                for (int d = 0; d < 12; d++) sbCap.SimulateDay(); // 총 15일 보유
+                var sbCapHold = sbCap.GetPortfolio("P1").holdings;
+                Check(sbCapHold.Single(h => h.companyId == "AI").steadyBuyReady
+                    && sbCapHold.Single(h => h.companyId == "BIO").steadyBuyReady
+                    && !sbCapHold.Single(h => h.companyId == "FOOD").steadyBuyReady, "STEADY_BUY activates on at most 2 companies");
+                foreach (string pl in new[] { "P1", "P2" })
+                {
+                    Check(sbCap.SetPosition(new RequestContext("SBC", 1, Protocol.Investment, pl), new ShareOrder { companyId = "AI", targetShares = 0 }).Success, "sbc sell AI");
+                    Check(sbCap.SetPosition(new RequestContext("SBC", 1, Protocol.Investment, pl), new ShareOrder { companyId = "BIO", targetShares = 0 }).Success, "sbc sell BIO");
+                }
+                Check(!sbCap.GetPortfolio("P1").holdings.Single(h => h.companyId == "FOOD").steadyBuyReady, "third company cannot exploit sequential sell under STEADY_BUY");
+                sbCap.LockPortfolios(); sbCap.SettleTurn(new RequestContext("SBC", 1, Protocol.Reveal));
+                var sbcP1 = sbCap.GetSettlementDetail(1).Single(p => p.playerId == "P1").companyProfits;
+                var sbcP2 = sbCap.GetSettlementDetail(1).Single(p => p.playerId == "P2").companyProfits;
+                Check(sbcP1.Single(c => c.companyId == "AI").returnBps == sbcP2.Single(c => c.companyId == "AI").returnBps * 3
+                    && sbcP1.Single(c => c.companyId == "BIO").returnBps == sbcP2.Single(c => c.companyId == "BIO").returnBps * 3
+                    && sbcP1.Single(c => c.companyId == "FOOD").returnBps == sbcP2.Single(c => c.companyId == "FOOD").returnBps, "STEADY_BUY 3x applies strictly to 2 companies per turn");
+
+                // 손실 종목이 수익 종목의 끝까지 보유(1기업 한정) 슬롯을 뺏지 않도록 검증
+                var hteLoss = MarketService.CreateStockSystem(41); hteLoss.BeginTurn(new RequestContext("HTL", 1, Protocol.Info), Players);
+                var exactDown = Enumerable.Range(0, 31).Select(d => -1500 * d / 30).ToArray();
+                apply.Invoke(hteLoss, new object[] { "AI", exactDown, new int[31] });
+                apply.Invoke(hteLoss, new object[] { "SPACE", exactUp, new int[31] });
+                hteLoss.BeginLiveTrading();
+                OwnedAugments(hteLoss, "P1").Add("HOLD_TO_END");
+                foreach (string pl in new[] { "P1", "P2" })
+                {
+                    Check(hteLoss.SetPosition(new RequestContext("HTL", 1, Protocol.Investment, pl), new ShareOrder { companyId = "AI", targetShares = 10 }).Success, "htl AI " + pl);
+                    Check(hteLoss.SetPosition(new RequestContext("HTL", 1, Protocol.Investment, pl), new ShareOrder { companyId = "SPACE", targetShares = 10 }).Success, "htl SPACE " + pl);
+                }
+                hteLoss.LockPortfolios(); hteLoss.SettleTurn(new RequestContext("HTL", 1, Protocol.Reveal));
+                var htlP1 = hteLoss.GetSettlementDetail(1).Single(p => p.playerId == "P1").companyProfits;
+                var htlP2 = hteLoss.GetSettlementDetail(1).Single(p => p.playerId == "P2").companyProfits;
+                Check(htlP1.Single(c => c.companyId == "SPACE").returnBps == htlP2.Single(c => c.companyId == "SPACE").returnBps * 4, "profitable SPACE receives HOLD_TO_END 4x instead of losing AI stealing the slot");
+
+                // 채팅 서로게이트 절단 크래시 방지 + 일시정지 차단 검증
+                var chatRoom = new Harness();
+                string emoji39 = new string('a', 39) + "\U0001F600";
+                Check(chatRoom.Send(1, "SEND_CHAT", new CommandPayload { chatText = emoji39 }).success, "chat with surrogate pair across 40-char boundary succeeds");
+                var chatMsg = chatRoom.Room.DrainMessages().Last(x => x.Message.type == "CHAT_MESSAGE").Message.chat;
+                var strictUtf8 = new System.Text.UTF8Encoding(false, true);
+                Check(strictUtf8.GetBytes(chatMsg.text).Length == 39 && chatMsg.text == new string('a', 39), "surrogate pair is never split into an invalid lone surrogate");
+                Check(chatRoom.Room.SetPaused(true), "pause room");
+                Check(chatRoom.Send(1, "SEND_CHAT", new CommandPayload { chatText = "paused" }).errorCode == ErrorCodes.GamePaused, "chat is rejected while paused");
             }
             // 위험 분산: 1기업만 사도 손실 50% 고정 완화, 3기업+ 동시 보유 유지 일수에 따라 양수 +20% -> +30% -> +50%
             {

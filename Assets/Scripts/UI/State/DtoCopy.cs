@@ -54,7 +54,7 @@ namespace BlackWhale.UI.State
                 companies = s.companies?.Select(Copy).ToArray(),
                 ability = Copy(s.ability), auction = Copy(s.auction), inventory = (string[])s.inventory?.Clone(),
                 // Unity JsonUtility는 null을 빈 배열·빈 문자열로 바꿔 보내므로 다시 null로 맞춘다.
-                drawing = DrawRules.NullIfEmpty(s.drawing), drawVote = DrawRules.NullIfEmpty(s.drawVote)
+                drawing = DrawRules.NullIfEmpty(s.drawing), drawVote = DrawRules.NullIfEmpty(s.drawVote), drawOwnLabel = DrawRules.NullIfEmpty(s.drawOwnLabel)
             };
 
         public static CompanySeat Copy(CompanySeat s)
@@ -66,8 +66,8 @@ namespace BlackWhale.UI.State
 
         private static PortfolioHolding CopyHolding(PortfolioHolding s)
             => s == null ? null : new PortfolioHolding { companyId = s.companyId, shares = s.shares, activeShares = s.activeShares,
-                consecutiveTurns = s.consecutiveTurns, buyDays = s.buyDays, heldDays = s.heldDays, totalHeldDays = s.totalHeldDays,
-                steadyBuyReady = s.steadyBuyReady, holdToEndReady = s.holdToEndReady, majorShareholderReady = s.majorShareholderReady, majorShareholderBanked = s.majorShareholderBanked, soldInTurn = s.soldInTurn,
+                consecutiveTurns = s.consecutiveTurns, buyDays = s.buyDays, heldDays = s.heldDays, totalHeldDays = s.totalHeldDays, shortReturnBps = s.shortReturnBps,
+                steadyBuyReady = s.steadyBuyReady, holdToEndReady = s.holdToEndReady, longTermReady = s.longTermReady, majorShareholderReady = s.majorShareholderReady, majorShareholderBanked = s.majorShareholderBanked, soldInTurn = s.soldInTurn, shortLiquidated = s.shortLiquidated,
                 estimatedAugmentBonus = s.estimatedAugmentBonus, liveReturnBps = s.liveReturnBps, liveProfit = s.liveProfit, averageEntryBps = s.averageEntryBps, entryDay = s.entryDay };
 
         public static PublicState Copy(PublicState s)
@@ -113,6 +113,8 @@ namespace BlackWhale.UI.State
             {
                 rank = s.rank,
                 turnReturnBps = s.turnReturnBps,
+                bestTurnReturnBps = s.bestTurnReturnBps,
+                hasBestTurnReturn = s.hasBestTurnReturn,
                 cumulativeReturnBps = s.cumulativeReturnBps,
                 turnBaseProfit = s.turnBaseProfit, augmentBonus = s.augmentBonus, augmentBonusReturnBps = s.augmentBonusReturnBps,
                 playerId = s.playerId,

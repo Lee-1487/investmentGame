@@ -21,6 +21,7 @@ namespace BlackWhale.Rules
         private readonly Dictionary<string, List<StockFill>> fills = InvestmentRules.CompanyIds.ToDictionary(id => id, id => new List<StockFill>());
         private bool liveTrading;
         public int ProcessedDay { get; private set; }
+        public int ShortLiquidatedThisTurn => StockEnabled ? stockPlayers.Values.Sum(p => p.ShortLiquidatedCompanies.Count) : 0;
         private sealed class StockPlayer
         {
             public readonly Dictionary<string, int> Shares = InvestmentRules.CompanyIds.ToDictionary(c => c, c => 0);
@@ -39,11 +40,17 @@ namespace BlackWhale.Rules
             public readonly Dictionary<string, int[]> DailyQuantity = InvestmentRules.CompanyIds.ToDictionary(id => id, id => new int[31]);
             public readonly Dictionary<string, decimal> Gain = InvestmentRules.CompanyIds.ToDictionary(id => id, id => 0m);
             public readonly Dictionary<string, decimal> HiddenGain = InvestmentRules.CompanyIds.ToDictionary(id => id, id => 0m);
-            // 대주주: 11주 이상 보유한 날의 등락만 별도 누적(11주 미만으로 줄어든 날은 1배)
+            // 대주주: 10주 초과분(11~15주 중 초과 1~5주)의 등락만 별도 누적
             public readonly Dictionary<string, decimal> MajorGain = InvestmentRules.CompanyIds.ToDictionary(id => id, id => 0m);
             // 연속 보유 세션별 손익 및 전량 청산 시 확정된 추가 보너스(앞 단타 수익 누수·중복 지급 차단)
             public readonly Dictionary<string, decimal> SessionGain = InvestmentRules.CompanyIds.ToDictionary(id => id, id => 0m);
             public readonly Dictionary<string, decimal> RealizedBonusGain = InvestmentRules.CompanyIds.ToDictionary(id => id, id => 0m);
+            // 장기 투자의 힘·분할 매수: 이번 턴 보너스를 이미 확정 적용받은 기업(최대 2기업 제한)
+            public readonly HashSet<string> LongTermAppliedCompanies = new HashSet<string>();
+            public readonly HashSet<string> SteadyBuyAppliedCompanies = new HashSet<string>();
+            // 하락장 탐색기: 현재 매도 세션의 2.5배 적용 누적 수익률 및 -50% 강제 종료 기업
+            public readonly Dictionary<string, decimal> ShortReturn = InvestmentRules.CompanyIds.ToDictionary(id => id, id => 0m);
+            public readonly HashSet<string> ShortLiquidatedCompanies = new HashSet<string>();
             // New augment progress is tracked per continuous holding session. A full sell starts a new session.
             public readonly Dictionary<string, HashSet<int>> AugmentBuyDays = InvestmentRules.CompanyIds.ToDictionary(id => id, id => new HashSet<int>());
             public readonly Dictionary<string, int> AugmentHeldDays = InvestmentRules.CompanyIds.ToDictionary(id => id, id => 0);
@@ -75,12 +82,16 @@ namespace BlackWhale.Rules
                 copy.MajorGain[company] = original.MajorGain[company];
                 copy.SessionGain[company] = original.SessionGain[company];
                 copy.RealizedBonusGain[company] = original.RealizedBonusGain[company];
+                copy.ShortReturn[company] = original.ShortReturn[company];
                 copy.DailyQuantity[company] = (int[])original.DailyQuantity[company].Clone();
                 copy.AugmentBuyDays[company] = new HashSet<int>(original.AugmentBuyDays[company]);
                 copy.AugmentHeldDays[company] = original.AugmentHeldDays[company];
                 copy.RealizedAugmentBonus[company] = original.RealizedAugmentBonus[company];
             }
             copy.AugmentSoldCompanies.UnionWith(original.AugmentSoldCompanies);
+            copy.LongTermAppliedCompanies.UnionWith(original.LongTermAppliedCompanies);
+            copy.SteadyBuyAppliedCompanies.UnionWith(original.SteadyBuyAppliedCompanies);
+            copy.ShortLiquidatedCompanies.UnionWith(original.ShortLiquidatedCompanies);
             for (int i = 0; i < original.Slots.Length; i++) {
                 copy.Slots[i].Claim = original.Slots[i].Claim; copy.Slots[i].Active = original.Slots[i].Active;
                 copy.Slots[i].IsShort = original.Slots[i].IsShort;
@@ -109,6 +120,7 @@ namespace BlackWhale.Rules
                     companyProfits = p.companyProfits.Select(c => new CompanyProfit { companyId = c.companyId, allocatedAssets = c.allocatedAssets, profit = c.profit, baseProfit = c.baseProfit, augmentBonus = c.augmentBonus, returnBps = c.returnBps }).ToList() }).ToArray()),
                 DeveloperCheckpoint.Map(stockReturns, values => values.ToDictionary(p => p.Key, p => p.Value.ToDictionary(c => c.Key, c => c.Value))),
                 DeveloperCheckpoint.Map(stockHistory, values => values.ToDictionary(p => p.Key, p => p.Value.ToDictionary(c => c.Key, c => c.Value))),
+                DeveloperCheckpoint.Map(stockShortHistory, values => values.ToDictionary(p => p.Key, p => p.Value.ToDictionary(c => c.Key, c => c.Value))),
                 CaptureDrawState(), // [실험] 그리기 턴
                 CaptureLeverageState() // [실험] 풀베팅
             };
@@ -117,7 +129,7 @@ namespace BlackWhale.Rules
         public bool StockEnabled { get; private set; }
         public static MarketService CreateStockSystem(int seed, StockPatternLibrary library = null)
         {
-            var rules = new InvestmentRules { initialAssets = StockRules.InitialAssets, entryAtOpen = true, minHoldingDays = 1, maxHoldingDays = 30, maxIntervalsPerCompany = 0 };
+            var rules = new InvestmentRules { initialAssets = StockRules.InitialAssets, comebackGrant = StockRules.InitialAssets / 10, entryAtOpen = true, minHoldingDays = 1, maxHoldingDays = 30, maxIntervalsPerCompany = 0 };
             var frozenLibrary = (library ?? StockPatternLibrary.CreateDefault()).Copy();
             return new MarketService(t => GenerateStockMarket(seed, t, frozenLibrary), rules) { StockEnabled = true, stockSeed = seed, UsesWindowInformation = true };
         }
@@ -145,11 +157,14 @@ namespace BlackWhale.Rules
                 foreach (string company in InvestmentRules.CompanyIds) {
                     p.Shares[company] = 0;
                     Array.Clear(p.DailyQuantity[company], 0, 31); p.Gain[company] = 0; p.HiddenGain[company] = 0;
-                    p.MajorGain[company] = 0; p.SessionGain[company] = 0; p.RealizedBonusGain[company] = 0;
+                    p.MajorGain[company] = 0; p.SessionGain[company] = 0; p.RealizedBonusGain[company] = 0; p.ShortReturn[company] = 0;
                     p.AugmentBuyDays[company].Clear(); p.AugmentHeldDays[company] = 0;
                     p.RealizedAugmentBonus[company] = 0;
                 }
                 p.AugmentSoldCompanies.Clear();
+                p.LongTermAppliedCompanies.Clear();
+                p.SteadyBuyAppliedCompanies.Clear();
+                p.ShortLiquidatedCompanies.Clear();
                 p.DiversifyDays = 0;
                 p.BankPlan = Array.Empty<Interval>();
                 p.DraftSharesRemaining = StockRules.SharesPerPick;
@@ -192,50 +207,102 @@ namespace BlackWhale.Rules
         private static int ActiveShares(StockPlayer p, string company) =>
             p.Slots.Where(s => s.Active && (s.Claim ?? "BANK") == company).Sum(s => s.IsShort ? -1 : 1);
 
-        private IEnumerable<string> AugmentCompanies(string player)
+        private IEnumerable<string> SteadyBuyEligibleCompanies(string player)
         {
             var p = stockPlayers[player];
-            return InvestmentRules.CompanyIds.Where(company => company != "BANK" && p.Shares[company] > 0)
-                .OrderByDescending(company => p.Shares[company]).ThenBy(company => company).Take(2);
+            int remaining = Math.Max(0, StockRules.SteadyBuyMaxCompanies - p.SteadyBuyAppliedCompanies.Count);
+            var activeExtra = InvestmentRules.CompanyIds
+                .Where(c => c != "BANK" && p.Shares[c] > 0 && !p.SteadyBuyAppliedCompanies.Contains(c))
+                .OrderByDescending(c => {
+                    bool met = p.AugmentHeldDays[c] >= StockRules.SteadyBuyMinHeldDays && p.AugmentBuyDays[c].Count >= StockRules.SteadyBuyMinDays;
+                    return met ? (p.SessionGain[c] > 0m ? 2 : 1) : 0;
+                })
+                .ThenByDescending(c => p.SessionGain[c])
+                .ThenByDescending(c => p.Shares[c])
+                .ThenByDescending(c => p.AugmentHeldDays[c])
+                .ThenBy(c => c)
+                .Take(remaining);
+            return p.SteadyBuyAppliedCompanies.Concat(activeExtra);
         }
 
         private bool SteadyBuyReady(string player, string company)
         {
             var p = stockPlayers[player];
-            return p.Augments.Contains("STEADY_BUY") && AugmentCompanies(player).Contains(company)
-                && p.AugmentHeldDays[company] >= 12
-                && p.AugmentBuyDays[company].Count >= 2;
+            return company != "BANK" && p.Augments.Contains("STEADY_BUY")
+                && p.Shares[company] > 0
+                && p.AugmentHeldDays[company] >= StockRules.SteadyBuyMinHeldDays
+                && p.AugmentBuyDays[company].Count >= StockRules.SteadyBuyMinDays
+                && SteadyBuyEligibleCompanies(player).Contains(company);
+        }
+
+        private IEnumerable<string> HoldToEndEligibleCompanies(string player)
+        {
+            var p = stockPlayers[player];
+            return InvestmentRules.CompanyIds
+                .Where(c => c != "BANK" && p.Shares[c] > 0)
+                .OrderByDescending(c => {
+                    if (p.AugmentSoldCompanies.Contains(c)) return 0;
+                    if (p.AugmentHeldDays[c] < StockRules.HoldToEndMinHeldDays) return 1;
+                    return p.SessionGain[c] > 0m ? 3 : 2;
+                })
+                .ThenByDescending(c => p.SessionGain[c])
+                .ThenByDescending(c => p.Shares[c])
+                .ThenByDescending(c => p.AugmentHeldDays[c])
+                .ThenBy(c => c)
+                .Take(StockRules.HoldToEndMaxCompanies);
         }
 
         private bool HoldToEndReady(string player, string company)
         {
             var p = stockPlayers[player];
-            return p.Augments.Contains("HOLD_TO_END") && AugmentCompanies(player).Contains(company)
-                && p.AugmentHeldDays[company] >= 20
+            return company != "BANK" && p.Augments.Contains("HOLD_TO_END")
+                && p.Shares[company] > 0
+                && p.AugmentHeldDays[company] >= StockRules.HoldToEndMinHeldDays
                 && ProcessedDay >= 30
-                && !p.AugmentSoldCompanies.Contains(company);
+                && !p.AugmentSoldCompanies.Contains(company)
+                && HoldToEndEligibleCompanies(player).Contains(company);
+        }
+
+        private IEnumerable<string> LongTermEligibleCompanies(string player)
+        {
+            var p = stockPlayers[player];
+            int remaining = Math.Max(0, StockRules.LongTermMaxCompanies - p.LongTermAppliedCompanies.Count);
+            var activeExtra = InvestmentRules.CompanyIds
+                .Where(c => c != "BANK" && p.Shares[c] > 0 && !p.LongTermAppliedCompanies.Contains(c))
+                .OrderByDescending(c => p.AugmentHeldDays[c] >= 10 ? (p.SessionGain[c] > 0m ? 2 : 1) : 0)
+                .ThenByDescending(c => p.SessionGain[c])
+                .ThenByDescending(c => p.Shares[c])
+                .ThenByDescending(c => p.AugmentHeldDays[c])
+                .ThenBy(c => c)
+                .Take(remaining);
+            return p.LongTermAppliedCompanies.Concat(activeExtra);
         }
 
         private bool LongTermReady(string player, string company)
         {
             var p = stockPlayers[player];
             return company != "BANK" && p.Augments.Contains("LONG_TERM")
-                && p.Shares[company] > 0 && p.AugmentHeldDays[company] >= 10;
+                && p.Shares[company] > 0 && p.AugmentHeldDays[company] >= 10
+                && LongTermEligibleCompanies(player).Contains(company);
         }
 
         private bool MajorShareholderReady(StockPlayer p, string company)
-            => company != "BANK" && p.Augments.Contains("MAJOR_SHAREHOLDER") && p.Shares[company] >= 11;
+            => company != "BANK" && p.Augments.Contains("MAJOR_SHAREHOLDER") && p.Shares[company] > StockRules.PersonalLimit;
 
         private decimal CurrentSessionExtraGain(string player, string company)
         {
             if (company == "BANK") return 0m;
             var p = stockPlayers[player];
             decimal sGain = p.SessionGain[company];
-            if (sGain <= 0m) return 0m;
+            if (sGain == 0m) return 0m;
+            bool shortActive = p.Augments.Contains("DOWNTURN_EXPLORER") && p.Shares[company] < 0;
+            if (sGain < 0m)
+                return shortActive ? sGain * (StockRules.DownturnMultiplierPct / 100m - 1m) : 0m;
             decimal mult = 1m;
             if (LongTermReady(player, company)) mult *= 2m;
             if (SteadyBuyReady(player, company)) mult *= 3m;
             if (HoldToEndReady(player, company)) mult *= 4m;
+            if (shortActive) mult *= StockRules.DownturnMultiplierPct / 100m;
             return sGain * (mult - 1m);
         }
 
@@ -243,7 +310,7 @@ namespace BlackWhale.Rules
         {
             if (company == "BANK" || !p.Augments.Contains("MAJOR_SHAREHOLDER")) return 0m;
             decimal mg = p.MajorGain[company];
-            return mg > 0m ? mg * 1.5m : 0m;
+            return mg > 0m ? mg * (StockRules.MajorExcessMultiplier - 1) : 0m;
         }
 
         private static decimal DiversifyExtraGain(StockPlayer p, string company, decimal clampedRawGain)
@@ -263,7 +330,7 @@ namespace BlackWhale.Rules
                 + MajorShareholderExtraGain(p, company)
                 + p.RealizedBonusGain[company]
                 + CurrentSessionExtraGain(player, company);
-            decimal afterAugment = clampedRawGain + augmentExtra;
+            decimal afterAugment = Math.Max(-maxQty, clampedRawGain + augmentExtra);
             decimal leverageExtra = CappedLeverageExtra(player, company, maxQty, afterAugment);
             return afterAugment + leverageExtra;
         }
@@ -275,9 +342,12 @@ namespace BlackWhale.Rules
             int buyDays = p.AugmentBuyDays[company].Count;
             bool steadyReady = SteadyBuyReady(player, company);
             bool holdReady = HoldToEndReady(player, company);
+            bool longTermReady = LongTermReady(player, company);
             bool majorReady = MajorShareholderReady(p, company);
             bool majorBanked = MajorShareholderExtraGain(p, company) > 0m;
             bool soldInTurn = p.AugmentSoldCompanies.Contains(company);
+            bool shortLiquidated = p.ShortLiquidatedCompanies.Contains(company);
+            int shortReturnBps = (int)Math.Round(p.ShortReturn[company] * 10000m);
             long bonus = EstimateAugmentBonus(player, company);
             var entry = AverageEntry(p, company);
             int maxQty = p.DailyQuantity[company].Max();
@@ -290,8 +360,8 @@ namespace BlackWhale.Rules
                 liveProfit = (long)Math.Round(investable * totalGain / StockRules.Slots, MidpointRounding.AwayFromZero);
             }
             return new PortfolioHolding { averageEntryBps = entry.average, entryDay = entry.firstDay, companyId = company, shares = p.Shares[company], activeShares = ActiveShares(p, company),
-                consecutiveTurns = p.Streak[company], buyDays = buyDays, heldDays = heldDays, totalHeldDays = totalHeldDays,
-                steadyBuyReady = steadyReady, holdToEndReady = holdReady, majorShareholderReady = majorReady, majorShareholderBanked = majorBanked, soldInTurn = soldInTurn,
+                consecutiveTurns = p.Streak[company], buyDays = buyDays, heldDays = heldDays, totalHeldDays = totalHeldDays, shortReturnBps = shortReturnBps,
+                steadyBuyReady = steadyReady, holdToEndReady = holdReady, longTermReady = longTermReady, majorShareholderReady = majorReady, majorShareholderBanked = majorBanked, soldInTurn = soldInTurn, shortLiquidated = shortLiquidated,
                 estimatedAugmentBonus = bonus, liveReturnBps = liveReturnBps, liveProfit = liveProfit };
         }
 
@@ -311,6 +381,7 @@ namespace BlackWhale.Rules
             int minTarget = shortOnly ? -cap : 0;
             int maxTarget = shortOnly ? 0 : cap;
             if (target < minTarget || target > maxTarget) return new RuleResult("SHARE_LIMIT");
+            if (target < 0 && p.ShortLiquidatedCompanies.Contains(company)) return new RuleResult("SHORT_LIQUIDATED");
             int delta = target - current;
             if (delta == 0) return new RuleResult();
             int slotDelta = Math.Abs(target) - Math.Abs(current);
@@ -344,7 +415,8 @@ namespace BlackWhale.Rules
             p.Shares[company] = target;
             if (current > 0 && target < current) p.AugmentSoldCompanies.Add(company);
             if (target > 0 && target > Math.Max(0, current)) p.AugmentBuyDays[company].Add(ProcessedDay);
-            if (target <= 0) { p.Streak[company] = 0; ResetAugmentHoldingSession(p, company); }
+            if (target <= 0) p.Streak[company] = 0;
+            if (target == 0 || sideChanged) ResetAugmentHoldingSession(p, company);
             fills[company].Add(new StockFill { playerId = context.PlayerId, day = ProcessedDay, quantity = delta });
             return new RuleResult();
         }
@@ -426,11 +498,16 @@ namespace BlackWhale.Rules
             p.AugmentHeldDays[company] = 0;
             p.AugmentSoldCompanies.Remove(company);
             p.SessionGain[company] = 0m;
+            p.ShortReturn[company] = 0m;
         }
         private void RealizeAugmentBonus(StockPlayer p, string player, string company)
         {
+            bool longTermApplied = LongTermReady(player, company);
+            bool steadyBuyApplied = SteadyBuyReady(player, company);
             decimal extra = CurrentSessionExtraGain(player, company);
-            if (extra <= 0m) return;
+            if (extra == 0m) return;
+            if (longTermApplied && extra > 0m) p.LongTermAppliedCompanies.Add(company);
+            if (steadyBuyApplied && extra > 0m) p.SteadyBuyAppliedCompanies.Add(company);
             p.RealizedBonusGain[company] += extra;
             if (turnStartAssets.TryGetValue(player, out var investable))
                 p.RealizedAugmentBonus[company] = (long)Math.Round(investable * p.RealizedBonusGain[company] / StockRules.Slots, MidpointRounding.AwayFromZero);
@@ -462,6 +539,9 @@ namespace BlackWhale.Rules
             p.DownturnEntries = 0; p.DiversifyDays = 0; p.EnteredDownturns.Clear(); p.ConvertedDownturns.Clear();
             ResetLeverage(c.PlayerId);
             p.PriorityUsed = false; p.Focus = null; p.Discount = 0; p.PendingDiscount = 0;
+            p.LongTermAppliedCompanies.Clear();
+            p.SteadyBuyAppliedCompanies.Clear();
+            p.ShortLiquidatedCompanies.Clear();
             foreach (string firm in InvestmentRules.CompanyIds) {
                 ResetAugmentHoldingSession(p, firm); p.RealizedBonusGain[firm] = 0m; p.RealizedAugmentBonus[firm] = 0;
             }
@@ -504,6 +584,7 @@ namespace BlackWhale.Rules
                 bool leverageHeld = false; decimal leverageChange = 0; // [실험] 풀베팅
                 var heldCompanies = new HashSet<string>();
                 var dayCompanyGain = new Dictionary<string, decimal>();
+                var dayShortUnitChange = new Dictionary<string, decimal>();
                 foreach (var slot in p.Slots)
                 {
                     // 실시간 투자 중 빈 슬롯은 현금 대기 상태다. 실제로 BANK를
@@ -519,7 +600,11 @@ namespace BlackWhale.Rules
                     // 실시간 매수는 이미 공개된 ProcessedDay 종가로 즉시 체결되므로, 다음 날부터 바로 등락이 반영된다.
                     decimal change = (market.ChangeBps(company, day) - market.ChangeBps(company, day - 1)) / 10000m;
                     // 하락장 탐색기 선물 매도(숏) 포지션: 하락 시 수익, 상승 시 손실
-                    if (slot.IsShort && company != "BANK") change = -change;
+                    if (slot.IsShort && company != "BANK")
+                    {
+                        change = -change;
+                        dayShortUnitChange[company] = change;
+                    }
                     p.Gain[company] += change;
                     p.SessionGain[company] += change;
                     if (day >= 26 && company != "BANK") p.HiddenGain[company] += change;
@@ -550,13 +635,46 @@ namespace BlackWhale.Rules
                     }
                 }
                 foreach (var kv in dayCompanyGain)
-                    if (p.DailyQuantity[kv.Key][day] >= 11)
-                        p.MajorGain[kv.Key] += kv.Value;
+                {
+                    int qty = p.DailyQuantity[kv.Key][day];
+                    if (qty > StockRules.PersonalLimit)
+                        p.MajorGain[kv.Key] += kv.Value * (qty - StockRules.PersonalLimit) / qty;
+                }
                 if (heldCompanies.Count(c => p.DailyQuantity[c][day] >= StockRules.DiversifyMinShares) >= StockRules.DiversifyMinCompanies)
                     p.DiversifyDays++;
                 foreach (var company in heldCompanies)
                     if (p.Shares[company] >= 0) p.AugmentHeldDays[company]++;
+                CloseShortLiquidationDay(entry.Key, p, day, dayShortUnitChange);
                 CloseLeverageDay(entry.Key, p, day, leverageChange, leverageHeld);
+            }
+        }
+        /// <summary>하락장 탐색기: 매도 보유 중 2.5배 누적 수익률이 -50%(주가 +20% 상승) 이하가 되면 손실을 확정하고 전량 강제 종료하며 해당 턴 재매도를 막는다.</summary>
+        private void CloseShortLiquidationDay(string player, StockPlayer p, int day, Dictionary<string, decimal> dayShortUnitChange)
+        {
+            if (!p.Augments.Contains("DOWNTURN_EXPLORER")) return;
+            decimal mult = StockRules.DownturnMultiplierPct / 100m;
+            foreach (var kv in dayShortUnitChange)
+            {
+                string company = kv.Key;
+                if (p.Shares[company] >= 0 || p.ShortLiquidatedCompanies.Contains(company)) continue;
+                p.ShortReturn[company] += kv.Value * mult;
+                if (p.ShortReturn[company] * 10000m > StockRules.DownturnLiquidationBps) continue;
+                RealizeAugmentBonus(p, player, company);
+                p.ShortLiquidatedCompanies.Add(company);
+                int closed = Math.Abs(p.Shares[company]);
+                foreach (var slot in p.Slots.Where(s => s.Claim == company))
+                {
+                    slot.Active = false;
+                    slot.Claim = null;
+                    slot.IsShort = false;
+                    slot.BoughtDay = -1;
+                    slot.EntryBps = 0;
+                    slot.Plan = Array.Empty<Interval>();
+                }
+                p.Shares[company] = 0;
+                p.Streak[company] = 0;
+                ResetAugmentHoldingSession(p, company);
+                if (closed > 0) fills[company].Add(new StockFill { playerId = player, day = day, quantity = closed });
             }
         }
         /// <summary>지금 들고 있는 주식들의 평균 매수가(평단가, 0일 대비 bps)와 그중 가장 이른 진입일.</summary>
@@ -594,6 +712,7 @@ namespace BlackWhale.Rules
                     return (int)Math.Round(10000m * totalGain / maxQty);
                 }));
             stockHistory[turn] = players.ToDictionary(id => id, id => stockPlayers[id].DailyQuantity.ToDictionary(v => v.Key, v => v.Value.Max()));
+            stockShortHistory[turn] = players.ToDictionary(id => id, id => InvestmentRules.CompanyIds.ToDictionary(c => c, c => StockRules.CanShort(stockPlayers[id].Augments.ToArray(), c)));
             allLocked = true;
         }
         private static decimal HiddenLossControlDelta(StockPlayer p, string company)
@@ -620,14 +739,23 @@ namespace BlackWhale.Rules
                 slot.Plan = plans.Single(i => i.companyId == slot.Claim).intervals;
         }
         private readonly Dictionary<int, Dictionary<string, Dictionary<string, int>>> stockReturns = new Dictionary<int, Dictionary<string, Dictionary<string, int>>>();
+        private readonly Dictionary<int, Dictionary<string, Dictionary<string, bool>>> stockShortHistory = new Dictionary<int, Dictionary<string, Dictionary<string, bool>>>();
         private int StockHistoryRate(string player, string company, int requestedTurn) => stockReturns[requestedTurn][player][company];
         private int StockSharesForHistory(string player, string company, int requestedTurn)
             => stockHistory.TryGetValue(requestedTurn, out var snapshot) ? snapshot[player][company] : stockPlayers[player].Shares[company];
+        private bool StockWasShort(string player, string company, int requestedTurn)
+            => stockShortHistory.TryGetValue(requestedTurn, out var snapshot) && snapshot.TryGetValue(player, out var byCompany) && byCompany.TryGetValue(company, out var isShort)
+                ? isShort
+                : stockPlayers.TryGetValue(player, out var p) && StockRules.CanShort(p.Augments.ToArray(), company);
         private long EstimateAugmentBonus(string player, string company)
         {
             if (!turnStartAssets.TryGetValue(player, out var investable)) return 0;
-            decimal extra = CurrentSessionExtraGain(player, company);
-            return extra <= 0m ? 0L : (long)Math.Round(investable * extra / StockRules.Slots, MidpointRounding.AwayFromZero);
+            var p = stockPlayers[player];
+            int maxQty = p.DailyQuantity[company].Max();
+            if (maxQty <= 0) return 0;
+            decimal totalGain = TotalCompanyGain(player, company, maxQty, out decimal clampedRawGain);
+            decimal unrealizedExtra = totalGain - clampedRawGain - p.RealizedBonusGain[company];
+            return unrealizedExtra == 0m ? 0L : (long)Math.Round(investable * unrealizedExtra / StockRules.Slots, MidpointRounding.AwayFromZero);
         }
         private long EstimateStockAssets(string player)
         {

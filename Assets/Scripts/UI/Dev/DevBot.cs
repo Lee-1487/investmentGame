@@ -85,7 +85,8 @@ namespace BlackWhale.UI.Dev
                 if (string.IsNullOrEmpty(view.drawVote) && s.draw?.votedIds?.Contains(controller.LocalPlayerId) != true && !controller.Store.HasPending(DrawRules.Vote) && s.draw?.cards?.Length > 0)
                 {
                     var mine = view.drawing == null || view.drawing.Length == 0 ? null : DrawRules.VisiblePart(view.drawing);
-                    var options = s.draw.cards.Select((c, i) => new { c.label, count = s.draw.voteCounts?.Length > i ? s.draw.voteCounts[i] : 0, own = mine != null && c.points.SequenceEqual(mine) })
+                    string ownLabel = DrawRules.NullIfEmpty(view.drawOwnLabel);
+                    var options = s.draw.cards.Select((c, i) => new { c.label, count = s.draw.voteCounts?.Length > i ? s.draw.voteCounts[i] : 0, own = ownLabel != null ? c.label == ownLabel : (mine != null && c.points.SequenceEqual(mine)) })
                         .Where(o => !o.own).ToArray();
                     if (options.Length > 0)
                     {
@@ -133,7 +134,8 @@ namespace BlackWhale.UI.Dev
                     if (s.draw?.active == true && s.draw.winnerLabel != null)
                     {
                         var winner = s.draw.cards?.FirstOrDefault(c => c.label == s.draw.winnerLabel);
-                        bool mineWon = view.drawing != null && winner != null && DrawRules.VisiblePart(view.drawing).SequenceEqual(winner.points);
+                        string ownLabel = DrawRules.NullIfEmpty(view.drawOwnLabel);
+                        bool mineWon = ownLabel != null ? s.draw.winnerLabel == ownLabel : (view.drawing != null && winner != null && DrawRules.VisiblePart(view.drawing).SequenceEqual(winner.points));
                         days = DrawRules.WithDrawing(days, id, mineWon ? view.drawing : null, winner == null ? null : new[] { winner }, s.draw.amplifyPercent);
                     }
                     int day = view.portfolio.processedDay;

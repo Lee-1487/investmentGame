@@ -182,11 +182,14 @@ namespace BlackWhale.Shared
         public int[] drawing;
         /// <summary>[실험] 그리기 턴: 내가 투표한 그림(A~D), 안 했으면 null.</summary>
         public string drawVote;
+        /// <summary>[실험] 그리기 턴: 내 그림이 배정된 카드 이름(A~D). 투표 시작 후 나에게만 보낸다.</summary>
+        public string drawOwnLabel;
     }
     [Serializable] public sealed class ReturnPoint { public int turn, returnBps; }
     [Serializable] public sealed class ScoreRow
     {
-        public int rank, turnReturnBps, cumulativeReturnBps;
+        public int rank, turnReturnBps, cumulativeReturnBps, bestTurnReturnBps;
+        public bool hasBestTurnReturn;
         public string playerId;
         public long totalAssets, cumulativeProfit;
         public long turnBaseProfit, augmentBonus;

@@ -130,6 +130,7 @@ namespace BlackWhale.UI.View
             _verticalRange = ChartVerticalRange.FromVisibleValues(_bars.Where(b => b.Bps.HasValue).Select(b => b.Bps.Value)
                 .Concat(_bars.Where(b => b.Bps.HasValue && b.OpenBps.HasValue).Select(b => b.OpenBps.Value)));
             RefreshAxisLabels();
+            if (_fillMarkerRoot != null && fills.Length > 0) RebuildFillMarkers();
             SetVerticesDirty();
         }
 
@@ -188,6 +189,7 @@ namespace BlackWhale.UI.View
         private int? _averageEntryBps;
         private int _averageEntryDay;
         private int? _livePriceBps;
+        private int _livePositionSign = 1;
 
         /// <summary>진입가 대비 현재 청산 시 수익률/손해율 리치 텍스트(수익 초록, 손해 빨강).</summary>
         public static string FormatUnrealizedReturn(int deltaBps)
@@ -201,7 +203,7 @@ namespace BlackWhale.UI.View
         private Color32 CurrentLiveLineColor()
         {
             if (!_livePriceBps.HasValue || !_averageEntryBps.HasValue) return LiveNeutralColor;
-            int delta = _livePriceBps.Value - _averageEntryBps.Value;
+            int delta = (_livePriceBps.Value - _averageEntryBps.Value) * _livePositionSign;
             if (delta > 0) return LiveProfitColor;
             if (delta < 0) return LiveLossColor;
             return LiveNeutralColor;
@@ -213,19 +215,22 @@ namespace BlackWhale.UI.View
             bool live = !revealed && state?.stockSystem == true && state.phase == Protocol.Investment && companyId != "BANK";
             var h = live
                 ? portfolio?.holdings?.FirstOrDefault(x => x != null && x.companyId == companyId && x.activeShares != 0 && x.entryDay >= 0) : null;
-            SetPriceLines(h?.averageEntryBps, h?.entryDay ?? 0, live ? currentCloseBps : null);
+            int sign = h != null && h.activeShares < 0 ? -1 : 1;
+            SetPriceLines(h?.averageEntryBps, h?.entryDay ?? 0, live ? currentCloseBps : null, sign);
         }
 
         /// <summary>평단가(0일 대비 bps)와 처음 산 날. null이면 선을 숨긴다.</summary>
-        public void SetAverageEntry(int? bps, int entryDay) => SetPriceLines(bps, entryDay, _livePriceBps);
+        public void SetAverageEntry(int? bps, int entryDay) => SetPriceLines(bps, entryDay, _livePriceBps, _livePositionSign);
 
-        public void SetPriceLines(int? entryBps, int entryDay, int? livePriceBps)
+        public void SetPriceLines(int? entryBps, int entryDay, int? livePriceBps, int positionSign = 1)
         {
             entryDay = Mathf.Clamp(entryDay, 0, DayAxis.Count - 1);
-            bool changed = _averageEntryBps != entryBps || _averageEntryDay != entryDay || _livePriceBps != livePriceBps;
+            int sign = positionSign < 0 ? -1 : 1;
+            bool changed = _averageEntryBps != entryBps || _averageEntryDay != entryDay || _livePriceBps != livePriceBps || _livePositionSign != sign;
             _averageEntryBps = entryBps;
             _averageEntryDay = entryDay;
             _livePriceBps = livePriceBps;
+            _livePositionSign = sign;
             if (changed) SetVerticesDirty();
         }
 
@@ -316,6 +321,7 @@ namespace BlackWhale.UI.View
             _revealedInvestments = new RevealedInvestment[0];
             fills = System.Array.Empty<StockFill>();
             _fillMarkerKey = string.Empty;
+            if (_fillMarkerRoot != null) UiKit.Clear(_fillMarkerRoot);
             _bands.Clear();
             SetVerticesDirty();
             if (_tradeMarkerKey == "none") return;

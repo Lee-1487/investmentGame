@@ -579,17 +579,21 @@ namespace BlackWhale.UI.View
                 bool canShort = StockRules.CanShort(Portfolio.augments, id);
                 bool tradable = tradingOpen && (mine > 0 || availableToBuy > 0 || availableToShort > 0);
                 if (card.Actions != null) {
-                    int active = Portfolio.holdings.First(h => h.companyId == id).activeShares;
+                    var hold = Portfolio.holdings.First(h => h.companyId == id);
+                    int active = hold.activeShares;
                     int absActive = Math.Abs(active);
                     int free = availableToBuy;
                     bool shortMode = canShort;
+                    bool shortLiquidated = shortMode && hold.shortLiquidated;
                     int limit = shortMode
                         ? Math.Max(absActive, absActive + availableToShort)
                         : Math.Max(active, active + free);
                     card.Quantity = Mathf.Clamp(card.Quantity, 1, Math.Max(1, limit));
-                    card.Position.text = shortMode
-                        ? "<color=#FF6B6B>매도 " + absActive + "주</color> · 매도 가능 " + availableToShort + " · 주문 " + card.Quantity + "주"
-                        : "보유 " + active + " · 매수 가능 " + free + " · 주문 " + card.Quantity + "주";
+                    card.Position.text = shortLiquidated
+                        ? "<color=#FF6B6B><b>강제 종료 (투자금 손실 -50%)</b></color> · 이번 턴 재매도 불가"
+                        : shortMode
+                            ? "<color=#FF6B6B>매도 " + absActive + "주</color> · 매도 가능 " + availableToShort + " · 주문 " + card.Quantity + "주"
+                            : "보유 " + active + " · 매수 가능 " + free + " · 주문 " + card.Quantity + "주";
                     bool enabled = tradable && !State.paused && !controller.Store.HasPending(StockRules.Position);
                     bool[] available = shortMode
                         ? new[] { availableToShort > 0, availableToShort >= card.Quantity, absActive >= card.Quantity, absActive > 0, card.Quantity > 1, card.Quantity < limit }

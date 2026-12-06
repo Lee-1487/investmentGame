@@ -76,6 +76,7 @@ namespace BlackWhale.UI.View
         private readonly Button[] _zoomBundleButtons = new Button[UiRules.BundleCount];
         private readonly Text _zoomPurchaseStatus;
         private string _zoomCompany, _zoomPhase, _rowKey, _note = "";
+        public bool IsZoomed => !string.IsNullOrEmpty(_zoomCompany);
         private int _zoomTurn;
         private int? _entryDay, _hoverDay;
         private DayBar[] _zoomBars = new DayBar[0];
@@ -405,10 +406,19 @@ namespace BlackWhale.UI.View
                 : "공용 정보 공개 후 차트에서 날짜를 선택해 개인 정보를 구매하거나 매매 참고 구간을 예약하세요.";
             if (stockSystem && revealed == null && store.Public?.phase == Protocol.Investment && !store.OrderLocked)
             {
-                int held = store.View?.portfolio?.holdings?.Where(h => h.companyId == _zoomCompany).Sum(h => h.shares) ?? 0;
-                _zoomTitle.text += held > 0
-                    ? "   <size=14><color=#A08A66>● " + (_zoomCompany == "BANK" ? "예금" : "보유 " + held + "주") + " · 매매 가능</color></size>"
-                    : "   <size=14><color=#F2E6CC>● 미보유 · 보유 0주 · 매수 가능</color></size>";
+                var hZoom = store.View?.portfolio?.holdings?.FirstOrDefault(h => h.companyId == _zoomCompany);
+                int held = hZoom?.shares ?? 0;
+                bool shortMode = StockRules.CanShort(store.View?.portfolio?.augments, _zoomCompany);
+                bool shortLiquidated = shortMode && hZoom?.shortLiquidated == true;
+                _zoomTitle.text += shortLiquidated
+                    ? "   <size=14><color=#FF6B6B>● 강제 종료 (-50%) · 이번 턴 재매도 불가</color></size>"
+                    : held > 0
+                        ? "   <size=14><color=#A08A66>● " + (_zoomCompany == "BANK" ? "예금" : "보유 " + held + "주") + " · 매매 가능</color></size>"
+                        : held < 0
+                            ? "   <size=14><color=#FF6B6B>● 매도 " + (-held) + "주 · 매매 가능</color></size>"
+                            : shortMode
+                                ? "   <size=14><color=#F2E6CC>● 미보유 · 매도 0주 · 매도 가능</color></size>"
+                                : "   <size=14><color=#F2E6CC>● 미보유 · 보유 0주 · 매수 가능</color></size>";
             }
             if (stockSystem && revealed != null) _zoomMessage.text = "그래프와 구간 수익률은 증강 적용 전 값입니다. 증강·현금을 포함한 최종 수익률은 전광판에서 확인하세요.";
             RefreshZoomHover();
@@ -703,12 +713,12 @@ namespace BlackWhale.UI.View
             var s = _c.Store.Public;
             bool investing = s?.stockSystem == true && s.phase == Protocol.Investment && !_c.Store.OrderLocked;
             int shares = _c.Store.View?.portfolio?.holdings?.Where(h => h.companyId == _companyId).Sum(h => h.shares) ?? 0;
-            bool tradable = investing && shares > 0;
+            bool tradable = investing && shares != 0;
             _border.color = tradable ? Palette.Accent : Palette.CardBorder;
             _border.transform.GetChild(0).GetComponent<RectTransform>().offsetMin = Vector2.one * (tradable ? 3f : 2f);
             _border.transform.GetChild(0).GetComponent<RectTransform>().offsetMax = -Vector2.one * (tradable ? 3f : 2f);
             _tradeBadge.gameObject.SetActive(tradable);
-            _tradeBadgeText.text = _companyId == "BANK" ? "예금 가능" : "내 " + shares + "주";
+            _tradeBadgeText.text = _companyId == "BANK" ? "예금 가능" : shares < 0 ? "매도 " + (-shares) + "주" : "내 " + shares + "주";
             _tradeShade.gameObject.SetActive(false);
             if (tradable) _seats.text = "";
         }

@@ -255,28 +255,28 @@ namespace BlackWhale.UI.Dev
             switch (id)
             {
                 case "MAJOR_SHAREHOLDER":
-                    summary = "• 모든 기업(BANK 제외) 최대 15주 보유\n• 11주 이상 보유 시 수익률 2.5배 (15주 기준 실질 3.75배)";
+                    summary = "• 적용: 11주 이상 보유 기업 (최대 2기업 · BANK 제외)\n• 최대 15주 보유 · 10주 초과분 수익 4배 (15주 시 총 2배)";
                     break;
                 case "DIVERSIFY":
-                    summary = "• 손실 40% 고정 완화\n• 3개 이상 기업을 각 3주씩 8일 이상 동시 보유 시 수익률 1.5배";
+                    summary = "• 적용: 모든 보유 기업 (BANK 제외)\n• 손실 항상 40% 감소 · 3기업 각 3주씩 8일 보유 시 수익 1.5배";
                     break;
                 case "LONG_TERM":
-                    summary = "• 같은 기업(BANK 제외) 10일 이상 보유 시 수익률 2배";
+                    summary = "• 적용: 턴당 최대 2개 기업 (BANK 제외)\n• 연속 10일 이상 보유 시 해당 구간 수익 2배";
                     break;
                 case "STEADY_BUY":
-                    summary = "• 다른 날 2번 이상 나눠 매수 + 12일 이상 보유 시 수익률 3배 (상위 2기업)";
+                    summary = "• 적용: 턴당 최대 2개 기업 (BANK 제외)\n• 서로 다른 날 3번+ 나눠 매수 & 15일+ 보유 시 수익 3배";
                     break;
                 case "HOLD_TO_END":
-                    summary = "• 20일 이상 보유 + 마지막 날(30일)까지 미매도 시 수익률 4배 (상위 2기업)";
+                    summary = "• 적용: 1개 기업 한정 (BANK 제외)\n• 20일+ 보유 & 마지막 날(30일)까지 미매도 시 수익 4배";
                     break;
                 case "HIDDEN_LOSS_CONTROL":
-                    summary = "• 1~25일 손익 유지\n• 26~30일 히든 구간 손실 0.5배 · 수익 2배";
+                    summary = "• 적용: 모든 기업 (BANK 제외)\n• 26~30일 히든 구간 손실 0.5배 · 수익 2배";
                     break;
                 case "DOWNTURN_EXPLORER":
-                    summary = "• 하락 전용 모드 (기업당 최대 7주): [매도] 진입 → [청산] 정리\n• 주가가 내리면 수익, 오르면 손실";
+                    summary = "• 적용: 모든 기업 (기업당 최대 10주 · BANK 제외)\n• 하락 전용 모드 · 수익·손실 2.5배 · 투자금 손실 -50% 시 강제 종료";
                     break;
                 case LeverageRules.Id:
-                    summary = "• 보유 중 총 2회(턴당 1회), 한 기업 수익·손실 4배\n• 누적 -60% 도달 시 해당 기업 투자 강제 종료";
+                    summary = "• 적용: 지정한 1개 기업 한정 (보유 중 1회 · BANK 제외)\n• 수익·손실 4배 · 투자금 손실 -60% 시 강제 종료";
                     break;
                 default:
                     summary = StockRules.Description(id);
