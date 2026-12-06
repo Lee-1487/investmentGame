@@ -102,7 +102,7 @@ namespace BlackWhale.Shared
         public long realizedAugmentBonus;
     }
     [Serializable] public sealed class CompanySeat { public string companyId; public int remainingSeats; }
-    [Serializable] public sealed class LiveAssetRow { public string playerId; public long totalAssets; }
+    [Serializable] public sealed class LiveAssetRow { public string playerId; public long totalAssets, startingAssets; public int turnReturnBps; }
     [Serializable] public sealed class PublicState
     {
         public string schemaVersion = "1.0", roomId, phase, currentPlayerId = "";

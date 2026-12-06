@@ -37,7 +37,7 @@ namespace BlackWhale.Flow
                 {
                     Stock.SimulateDay();
                     // A resumed timer starts its next full day at the newly confirmed close.
-                    if (developerTimerRunning) phaseEnd = now + (30 - Stock.ProcessedDay) * lobbySettings.daySeconds;
+                    if (developerTimerRunning) phaseEnd = now + (30 - Stock.ProcessedDay) * lobbySettings.daySeconds + StockRules.FinalDayPauseSeconds;
                     if (Stock.ProcessedDay >= 30) NextPhase(now); else { PublishState(); SendAllViews(); }
                 }
                 else NextPhase(now);
@@ -47,7 +47,7 @@ namespace BlackWhale.Flow
             {
                 if (phase != Protocol.Investment) return CommandResult.Fail(command, "WRONG_PHASE");
                 developerTimerRunning = !developerTimerRunning;
-                phaseEnd = now + (30 - Stock.ProcessedDay) * lobbySettings.daySeconds;
+                phaseEnd = now + (30 - Stock.ProcessedDay) * lobbySettings.daySeconds + StockRules.FinalDayPauseSeconds;
                 PublishState(); SendAllViews(); return Success(command);
             }
             if (command.type != "DEV_PREVIOUS" && command.type != "DEV_RESET") return CommandResult.Fail(command, "INVALID_REQUEST");

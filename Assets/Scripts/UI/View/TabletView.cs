@@ -37,8 +37,9 @@ namespace BlackWhale.UI.View
 
         // 페이지
         private RectTransform _pager;
-        private RectTransform _pageViewport, _rightColumn, _timerBox;
+        private RectTransform _pageViewport, _rightColumn, _timerBox, _ownAugmentPanel;
         private float _pageT, _pageTarget;
+        private Button _augmentBack;
         private InvestmentPage _investmentPage;
         private InfoPurchasePage _infoPage;
         private Text _pageHint;
@@ -142,7 +143,8 @@ namespace BlackWhale.UI.View
         private int? _lastDay;
         private int _lastCoins = -1;
         private int _lastActiveShares = -1;
-        private int _lastMoneyDay = -1;     // 실시간 매매: 마지막으로 돈 효과를 계산한 일차
+        private int _lastMoneyDay = -1;
+        private long _lastMoneyTotal;     // 실시간 매매: 마지막으로 돈 효과를 계산한 일차
         private RectTransform _edgeFxLayer; // 화면 가장자리까지 덮는 효과층(손실 시 빨간 가장자리)
         private bool _lastLocked;
         private int _lastBoardTurn = -1;
@@ -281,25 +283,17 @@ namespace BlackWhale.UI.View
         }
 
         /// <summary>
-        /// 실시간 매매 중 하루가 지날 때마다, 그날 내가 들고 있던 기업들의 하루 등락(시가→종가)으로
-        /// 돈이 늘었는지 줄었는지 보고 효과를 낸다(값 계산은 화면용 추정이며 실제 정산은 서버).
+        /// 실시간 매매 중 하루가 지날 때마다, 서버가 계산한 내 계좌 평가액이 늘었는지 줄었는지 보고 효과를 낸다.
+        /// (매수가가 '산 날 봉의 종가'라서 산 날의 봉은 손익이 없으므로, 봉 색이 아니라 실제 평가액을 비교한다.)
         /// </summary>
         private void DetectMoneyChange(PublicState s, PlayerView v)
         {
             if (s == null || !s.stockSystem || s.phase != Protocol.Investment || v.portfolio?.holdings == null) { _lastMoneyDay = -1; return; }
             int day = v.portfolio.processedDay;
-            if (_lastMoneyDay < 0 || day <= _lastMoneyDay) { _lastMoneyDay = day; return; }
-            long delta = 0;
-            foreach (var h in v.portfolio.holdings)
-            {
-                if (h == null || h.activeShares == 0 || h.companyId == "BANK") continue;
-                var visible = v.companies?.FirstOrDefault(c => c.companyId == h.companyId);
-                if (visible == null) continue;
-                var bars = DailyBarModel.Build(visible);
-                for (int d = _lastMoneyDay + 1; d <= day && d < bars.Length; d++)
-                    if (bars[d].Bps.HasValue && bars[d].OpenBps.HasValue)
-                        delta += (long)h.activeShares * (bars[d].Bps.Value - bars[d].OpenBps.Value);
-            }
+            long total = s.liveAssets?.FirstOrDefault(a => a.playerId == SwapRules.ActingAccount(s, _c.LocalPlayerId))?.totalAssets ?? 0;
+            if (_lastMoneyDay < 0 || day <= _lastMoneyDay) { if (_lastMoneyDay < 0 || day < _lastMoneyDay) _lastMoneyTotal = total; _lastMoneyDay = day; return; }
+            long delta = total - _lastMoneyTotal;
+            _lastMoneyTotal = total;
             _lastMoneyDay = day;
             if (delta > 0) MoneyFx.Gain(FxLayer);
             else if (delta < 0)
@@ -405,7 +399,16 @@ namespace BlackWhale.UI.View
             _infoPage = new InfoPurchasePage(info, _c, ScreenRect);
             // 진입·청산(매매) 화면에서 확대했으면, 축소할 때 다시 매매 화면으로 돌아간다.
             _investmentPage.OpenStockPlan = id => { _zoomFromTrade = true; ShowPage(1); _infoPage.OpenCompany(id); };
-            _infoPage.Shrunk = () => { if (!_zoomFromTrade) return; _zoomFromTrade = false; ShowPage(0); };
+            // 증강 선택 중 차트 보기: 차트 창으로 넘어가고, 차트 창 아래 버튼으로 증강 선택에 돌아온다.
+            _investmentPage.ShowChart = () => ShowPage(1);
+            _augmentBack = UiKit.Button(info, "◀ 증강 선택으로 돌아가기", 13, Palette.Accent, Color.white, () => ShowPage(0));
+            _augmentBack.name = "AugmentBackFromChart";
+            UiKit.Place((RectTransform)_augmentBack.transform, new Vector2(.5f, 0), new Vector2(.5f, 0), new Vector2(0, 6), new Vector2(230, 34));
+            _augmentBack.gameObject.SetActive(false);
+            _infoPage.Shrunk = () => {
+                bool trading = _zoomFromTrade || Store.Public?.phase == Protocol.Investment;
+                _zoomFromTrade = false; if (trading) ShowPage(0);
+            };
 
             _pageHint = UiKit.Label(ScreenRect, "", 11, Palette.SubText, TextAnchor.LowerCenter);
             _pageHint.rectTransform.anchorMin = new Vector2(0, 0);
@@ -438,6 +441,7 @@ namespace BlackWhale.UI.View
             // 네모 칸 대신 흰 밑줄만(방송 화면 스타일). 투명 바탕은 클릭·마우스 판정용.
             // 도트 테마: 황토 테두리 카드
             var jobFill = PixelPanel(col, "OwnJob", Palette.CardBorder, Palette.Card, out var job, raycast: true);
+            _ownAugmentPanel = job.rectTransform;
             // 증강 진행도를 읽기 쉽도록 기존 직업 카드보다 넓고 높은 패널을 사용한다.
             UiKit.Place(job.rectTransform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(12, 0), new Vector2(148, 236));
             _augmentFx = job.gameObject.AddComponent<AugmentReadyFx>();
@@ -450,8 +454,9 @@ namespace BlackWhale.UI.View
             _abilityLabel = UiKit.Label(inner, "", 13, Palette.Text, TextAnchor.LowerLeft);
             UiKit.Stretch(_abilityLabel.rectTransform, 10, 26, 6, 4);
             // 주식 모드 증강 목록: 내 증강 제목 바로 아래부터 위에서 아래로 표시.
-            _augmentList = UiKit.Rect(inner, "AugmentList");
-            UiKit.Stretch(_augmentList, 4, 28, 4, 6);
+            var augmentViewport = UiKit.Rect(inner, "AugmentList");
+            UiKit.Stretch(augmentViewport, 6, 30, 6, 8);
+            _augmentList = UiKit.ScrollContent(augmentViewport, "AugmentRows");
             UiKit.Hover(job.gameObject, () => ShowAllPlayersPopup(job.rectTransform), HidePopup);
             UiKit.Click(job.gameObject, () => { HidePopup(); _features?.OpenAbility(); });
         }
@@ -846,9 +851,18 @@ namespace BlackWhale.UI.View
             return mine;
         }
 
+        private static UiBgm.Track BgmTrackFor(PublicState s)
+        {
+            if (s == null || s.phase == Protocol.Lobby) return UiBgm.Track.Lobby;
+            if (s.phase == Protocol.Info) return UiBgm.Track.Info;
+            if (s.phase == Protocol.Investment || s.phase == Protocol.Reveal) return UiBgm.Track.Market;
+            return UiBgm.Track.None;
+        }
+
         private void DetectNotifications()
         {
             var s = Store.Public;
+            UiBgm.Play(BgmTrackFor(s));
             if (s != null)
             {
                 string phaseKey = s.turn + "|" + s.phase + "|" + s.developerRevision;
@@ -866,9 +880,13 @@ namespace BlackWhale.UI.View
                     else if (s.phase == Protocol.Ended && !string.IsNullOrEmpty(Store.EndReason)) ShowBanner(ErrorMessages.ToKorean(Store.EndReason));
                     else if (s.phase != Protocol.Ended && !day.HasValue && !(s.swapTurn && s.phase == Protocol.Info)) ShowBanner("<b>" + s.turn + "턴 · " + PhaseNames.ForState(s) + "</b> 단계가 시작되었습니다.");
                     if (s.phase != Protocol.Lobby && s.phase != Protocol.Ended) UiSound.Play(UiSound.Kind.Turn); // 새 단계 시작음
-                    // [실험] 교환 턴 시작: 화면 전체 안내 카드(누르거나 7초 뒤 닫힘)
+                    // Keep identity colors while briefly showing the exchanged operating balance.
                     if (s.swapTurn && s.phase == Protocol.Info)
-                        SwapFx.Intro(FxLayer, LiveScreenModels.Name(s, SwapRules.ActingAccount(s, _c.LocalPlayerId)), LiveScreenModels.Name(s, SwapRules.ControllerOf(s, _c.LocalPlayerId)), s.swapBonusPercent);
+                        SwapFx.Intro(FxLayer, LiveScreenModels.Name(s, SwapRules.ActingAccount(s, _c.LocalPlayerId)),
+                            LiveScreenModels.Name(s, SwapRules.ControllerOf(s, _c.LocalPlayerId)), s.swapBonusPercent,
+                            _c.LocalPlayerId, LiveScreenModels.Name(s, _c.LocalPlayerId),
+                            s.liveAssets?.FirstOrDefault(a => a.playerId == _c.LocalPlayerId)?.totalAssets ?? 0,
+                            s.liveAssets?.FirstOrDefault(a => a.playerId == SwapRules.ActingAccount(s, _c.LocalPlayerId))?.totalAssets ?? 0);
                     // 화면 전환 효과: 도트 글리치 띠(대기실·종료·정산 결과 제외, 교환 턴 안내 카드가 뜨는 때도 제외)
                     else if (s.phase != Protocol.Lobby && s.phase != Protocol.Ended && s.phase != Protocol.Result)
                         PhaseTransitionFx.Play(FullFxLayer, (s.stockSystem ? s.turn + "/" + s.totalTurns : s.turn.ToString()) + "턴", PhaseNames.ForState(s));
@@ -1029,6 +1047,20 @@ namespace BlackWhale.UI.View
             if (players == null) return new List<RankRow>();
             var initial = (Store.Public.initialPlayerOrder ?? players.Select(p => p.playerId).ToArray())
                 .Select((id, index) => new { id, index }).ToDictionary(x => x.id, x => x.index);
+            if (liveStock && Store.Public.swapTurn)
+            {
+                var accounts = (Store.Public.liveAssets ?? Array.Empty<LiveAssetRow>()).ToDictionary(a => a.playerId);
+                return players.Select(p => {
+                    string account = SwapRules.ActingAccount(Store.Public, p.playerId);
+                    accounts.TryGetValue(account, out var balance);
+                    var outcome = currentBoard ? board.rows.FirstOrDefault(r => r.playerId == p.playerId) : null;
+                    var owner = players.FirstOrDefault(a => a.playerId == account);
+                    return new RankRow { PlayerId = p.playerId, Name = LiveScreenModels.Name(Store.Public, p.playerId), Connected = p.connected,
+                        AccountId = account, SwapReturnBps = outcome?.swapAccountReturnBps ?? balance?.turnReturnBps ?? 0,
+                        LiveAssets = balance?.totalAssets, AugmentProgress = owner?.augmentProgress, RealizedAugmentBonus = owner?.realizedAugmentBonus ?? 0 };
+                }).OrderBy(r => r.SwapReturnBps).ThenBy(r => initial.TryGetValue(r.PlayerId, out var i) ? i : int.MaxValue)
+                    .Select((r, index) => { r.Rank = index + 1; return r; }).ToList();
+            }
             var live = (Store.Public.liveAssets ?? new LiveAssetRow[0]).ToDictionary(x => x.playerId, x => x.totalAssets);
             bool hasChanged = liveStock && live.Values.Any(v => v != StockRules.InitialAssets);
             var rows = players.Select(p => new RankRow {
@@ -1064,6 +1096,12 @@ namespace BlackWhale.UI.View
             if (_swapGroup != null) // 교환 턴 안내 띠: 전광판 알림·공용 정보 차례 안내가 없을 때만 보인다
                 _swapGroup.alpha = string.IsNullOrEmpty(_swapText.text) || _turnNotice.gameObject.activeSelf ? 0f : 1f - _bannerGroup.alpha;
 
+            bool augmentPeek = Store.Public?.stockSystem == true && Store.Public.phase == StockRules.AugmentPhase;
+            if (_augmentBack != null && _augmentBack.gameObject.activeSelf != augmentPeek)
+            {
+                _augmentBack.gameObject.SetActive(augmentPeek);
+                if (augmentPeek) _augmentBack.transform.SetAsLastSibling(); // 차트 위에 보이게
+            }
             _pageT = Mathf.MoveTowards(_pageT, _pageTarget, Time.unscaledDeltaTime * 4f);
             float e = Mathf.SmoothStep(0, 1, _pageT);
             _pager.anchorMin = new Vector2(-e, 0);
@@ -1126,8 +1164,15 @@ namespace BlackWhale.UI.View
                 developer && !s.paused, Palette.AccentSoft, Palette.Accent);
             _developerPrevious.interactable = developer && !s.paused && s.developerCanGoBack;
             _developerReset.interactable = developer && !s.paused;
-            UiKit.Place((RectTransform)_doneButton.transform, new Vector2(.5f, developer ? 1 : .5f), new Vector2(.5f, developer ? 1 : .5f),
-                new Vector2(0, developer ? -48 : -12), new Vector2(140, 44));
+            // The action area stays at the top. The augment panel is confined below it.
+            UiKit.Place((RectTransform)_doneButton.transform, new Vector2(.5f, 1), new Vector2(.5f, 1),
+                new Vector2(0, developer ? -48 : -8), new Vector2(s?.stockSystem == true ? 130 : 140, 44));
+            float reserved = developer ? 244 : 74;
+            float augmentHeight = Mathf.Max(0, Mathf.Min(230, _rightColumn.rect.height - reserved));
+            _ownAugmentPanel.anchorMin = Vector2.zero; _ownAugmentPanel.anchorMax = new Vector2(1, 0);
+            _ownAugmentPanel.pivot = new Vector2(.5f, 0);
+            _ownAugmentPanel.offsetMin = Vector2.zero; _ownAugmentPanel.offsetMax = new Vector2(0, augmentHeight);
+            _ownAugmentPanel.gameObject.SetActive(augmentHeight >= 42);
             _doneButton.gameObject.SetActive(true);
             if (_chatPanel != null) _chatPanel.gameObject.SetActive(s != null && s.phase != Protocol.Lobby && s.phase != Protocol.Ended);
             if (s == null)
@@ -1240,6 +1285,7 @@ namespace BlackWhale.UI.View
             var nextFailed = new HashSet<string>();
             bool canBurst = !scopeReset && Store.Public?.phase == Protocol.Investment;
             const float rowHeight = 192f;
+            _augmentList.sizeDelta = new Vector2(0, augments.Length * rowHeight);
             for (int i = 0; i < augments.Length; i++)
             {
                 var row = UiKit.Rect(_augmentList, "Augment_" + augments[i]);
@@ -1741,7 +1787,11 @@ namespace BlackWhale.UI.View
             string displayName = string.IsNullOrEmpty(row.Name) ? row.PlayerId : row.Name;
             string title = "<b>" + displayName + "</b>";
             string summary;
-            if (score == null && row.LiveAssets.HasValue)
+            if (row.SwapReturnBps.HasValue)
+                summary = "\n조종 계좌 <b>" + LiveScreenModels.Name(Store.Public, row.AccountId) + "</b>"
+                    + "\n이번 견제 턴 누적 수익률 <b>" + DisplayFormat.Percent(row.SwapReturnBps.Value) + "</b>"
+                    + "\n운용 중인 자산 <b>" + DisplayFormat.Money(row.DisplayAssets) + "</b>";
+            else if (score == null && row.LiveAssets.HasValue)
             {
                 long liveAssets = row.LiveAssets.Value;
                 long cumulativeProfit = liveAssets - StockRules.InitialAssets;
@@ -1777,7 +1827,7 @@ namespace BlackWhale.UI.View
             // 총자산 아래에 바로 증강 영역이 이어지도록 요약 영역의 하단 여백을 줄입니다.
             UiKit.Stretch(summaryText.rectTransform, 14, 10, 14, 130);
 
-            var augmentIds = Store.Public.players?.FirstOrDefault(p => p.playerId == row.PlayerId)?.augments ?? System.Array.Empty<string>();
+            var augmentIds = Store.Public.players?.FirstOrDefault(p => p.playerId == (row.AccountId ?? row.PlayerId))?.augments ?? System.Array.Empty<string>();
             var heading = UiKit.Label(popup, "<b>보유 증강 (" + augmentIds.Length + "/1)</b>", 14, Palette.Text, TextAnchor.UpperLeft);
             UiKit.Place(heading.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(14, -134), new Vector2(300, 24));
 
@@ -1925,6 +1975,8 @@ namespace BlackWhale.UI.View
     internal sealed class RankRow
     {
         public string PlayerId;
+        public string AccountId;
+        public int? SwapReturnBps;
         public string Name;
         public int Rank;
         public bool Connected = true;
@@ -2066,6 +2118,12 @@ namespace BlackWhale.UI.View
                     : "<color=#EF4444>1등과 " + FormatCompactWon(diff) + "</color>";
             }
             else _gap.text = "";
+            if (row.SwapReturnBps.HasValue)
+            {
+                int rate = row.SwapReturnBps.Value;
+                _assets.text = rate <= 0 ? "누적 손실 " + DisplayFormat.Percent(-rate, false) : "상승 " + DisplayFormat.Percent(rate);
+                return;
+            }
             if (row.LiveAssets.HasValue)
             {
                 long liveNow = row.LiveAssets.Value;

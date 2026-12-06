@@ -35,8 +35,8 @@ namespace BlackWhale.UI.View
         public static readonly Color32 AllowedColor = new Color32(0x22, 0xC5, 0x5E, 0x1A);
         public static readonly Color32 AllowedEdgeColor = new Color32(0x22, 0xC5, 0x5E, 0x8C);
         public static readonly Color32 HoverColor = new Color32(0xFF, 0xFF, 0xFF, 0x14);
-        public static readonly Color32 CurrentDayColor = new Color32(0xFF, 0xFF, 0xFF, 0x18);
-        public static readonly Color32 CurrentDayEdgeColor = new Color32(0xFF, 0xFF, 0xFF, 0xE0);
+        public static readonly Color32 CurrentDayColor = new Color32(0xFF, 0xB8, 0x33, 0x2E); // 현재 일차 표시: 예약 구간(흰색)과 겹치지 않는 금빛 주황
+        public static readonly Color32 CurrentDayEdgeColor = new Color32(0xFF, 0xB8, 0x33, 0xF5);
         public static readonly Color32 TrendColor = new Color32(0xE4, 0xBE, 0x8D, 0xFF);
         private int? _trendThroughDay;
         public void SetTrendThroughDay(int? day)
@@ -176,6 +176,55 @@ namespace BlackWhale.UI.View
             SetVerticesDirty();
         }
 
+        // 진입가(평단가) 점선 + 현재가(진입·청산 시 가격) 실선.
+        public static readonly Color32 AverageEntryColor = new Color32(0xFF, 0xD5, 0x4F, 0xFF);
+        public static readonly Color32 LiveNeutralColor = new Color32(0xE0, 0xD2, 0xB4, 0xFF);
+        public static readonly Color32 LiveProfitColor = new Color32(0x36, 0xC9, 0x6E, 0xFF);
+        public static readonly Color32 LiveLossColor = new Color32(0xF0, 0x52, 0x52, 0xFF);
+        private int? _averageEntryBps;
+        private int _averageEntryDay;
+        private int? _livePriceBps;
+
+        /// <summary>진입가 대비 현재 청산 시 수익률/손해율 리치 텍스트(수익 초록, 손해 빨강).</summary>
+        public static string FormatUnrealizedReturn(int deltaBps)
+        {
+            string pct = DisplayFormat.Percent(deltaBps);
+            if (deltaBps > 0) return "<color=#5CD17A><b>" + pct + "</b></color>";
+            if (deltaBps < 0) return "<color=#FF5A5A><b>" + pct + "</b></color>";
+            return "<color=#E0D2B4><b>0%</b></color>";
+        }
+
+        private Color32 CurrentLiveLineColor()
+        {
+            if (!_livePriceBps.HasValue || !_averageEntryBps.HasValue) return LiveNeutralColor;
+            int delta = _livePriceBps.Value - _averageEntryBps.Value;
+            if (delta > 0) return LiveProfitColor;
+            if (delta < 0) return LiveLossColor;
+            return LiveNeutralColor;
+        }
+
+        /// <summary>실시간 매매 중이면 진입가(평단가) 선과 현재가 선을 켜고, 아니면 끈다.</summary>
+        public void ShowAverageEntry(PublicState state, PortfolioState portfolio, string companyId, bool revealed, int? currentCloseBps = null)
+        {
+            bool live = !revealed && state?.stockSystem == true && state.phase == Protocol.Investment && companyId != "BANK";
+            var h = live
+                ? portfolio?.holdings?.FirstOrDefault(x => x != null && x.companyId == companyId && x.activeShares != 0 && x.entryDay >= 0) : null;
+            SetPriceLines(h?.averageEntryBps, h?.entryDay ?? 0, live ? currentCloseBps : null);
+        }
+
+        /// <summary>평단가(0일 대비 bps)와 처음 산 날. null이면 선을 숨긴다.</summary>
+        public void SetAverageEntry(int? bps, int entryDay) => SetPriceLines(bps, entryDay, _livePriceBps);
+
+        public void SetPriceLines(int? entryBps, int entryDay, int? livePriceBps)
+        {
+            entryDay = Mathf.Clamp(entryDay, 0, DayAxis.Count - 1);
+            bool changed = _averageEntryBps != entryBps || _averageEntryDay != entryDay || _livePriceBps != livePriceBps;
+            _averageEntryBps = entryBps;
+            _averageEntryDay = entryDay;
+            _livePriceBps = livePriceBps;
+            if (changed) SetVerticesDirty();
+        }
+
         private StockFill[] fills = new StockFill[0];
         private RectTransform _fillMarkerRoot;
         private string _fillMarkerKey;
@@ -287,12 +336,15 @@ namespace BlackWhale.UI.View
                 TradeMarker("ExitMarker_" + i, ranges[i].exitDay + "일 종가", ranges[i].exitDay, (i % 2) * 2 + 1, Palette.Accent, true);
             }
         }
-        public void SetRevealedInvestments(IEnumerable<RevealedInvestment> investments, Func<string, string> displayName = null)
+        private Func<string, Color> revealedPlayerColor;
+        public void SetRevealedInvestments(IEnumerable<RevealedInvestment> investments, Func<string, string> displayName = null, Func<string, Color> playerColor = null)
         {
+            revealedPlayerColor = playerColor;
             _bands.Clear();
             _revealedInvestments = (investments ?? new RevealedInvestment[0]).ToArray();
             string key = "reveal:" + string.Join(";", _revealedInvestments.Select(i => i.playerId + ":" + i.returnBps + ":" +
                 string.Join(",", i.intervals.Select(v => v.entryDay + "-" + v.exitDay + "=" + v.returnBps))));
+            key += ":colors:" + string.Join(",", _revealedInvestments.Select(i => ColorUtility.ToHtmlStringRGBA(playerColor?.Invoke(i.playerId) ?? Palette.Player(i.playerId))));
             SetVerticesDirty();
             if (key == _tradeMarkerKey) return;
             _tradeMarkerKey = key;
@@ -303,7 +355,7 @@ namespace BlackWhale.UI.View
             {
                 var p = _revealedInvestments[i];
                 var label = UiKit.Label(_tradeMarkerRoot, "■ " + (displayName == null ? p.playerId : displayName(p.playerId)) + "  " + DisplayFormat.Percent(p.returnBps), 10,
-                    Palette.Player(p.playerId), TextAnchor.UpperLeft, FontStyle.Bold);
+                    playerColor?.Invoke(p.playerId) ?? Palette.Player(p.playerId), TextAnchor.UpperLeft, FontStyle.Bold);
                 label.name = "RevealedPlayer_" + p.playerId;
                 UiKit.Place(label.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(3, -i * 14), new Vector2(128, 14));
             }
@@ -420,7 +472,7 @@ namespace BlackWhale.UI.View
             for (int p = 0; p < _revealedInvestments.Length; p++)
             {
                 var position = _revealedInvestments[p];
-                Color32 edge = Palette.Player(position.playerId); var fill = edge; fill.a = 18;
+                Color32 edge = revealedPlayerColor?.Invoke(position.playerId) ?? Palette.Player(position.playerId); var fill = edge; fill.a = 18;
                 foreach (var trade in position.intervals)
                 {
                     Band(vh, r, trade.entryDay, trade.exitDay, fill, false);
@@ -524,6 +576,23 @@ namespace BlackWhale.UI.View
                 float markerHeight = markerWidth * .82f;
                 float y = FillMarkerY(r, fill, markerHeight, i);
                 FillMarker(vh, x, y, markerWidth, markerHeight, fill.quantity > 0 ? UpColor : DownColor, fill.quantity > 0);
+            }
+            // 현재가(진입·청산 시 가격) 실선: 차트 전체 가로로 얇게 그어 현재 가격 위치를 바로 확인한다.
+            if (_livePriceBps.HasValue)
+            {
+                float cy = Mathf.Clamp(ValueY(r, _livePriceBps.Value), r.yMin + 1f, r.yMax - 1f);
+                Color32 lineColor = CurrentLiveLineColor();
+                lineColor.a = 0xCC;
+                Quad(vh, r.xMin, cy - 0.6f, r.xMax, cy + 0.6f, lineColor);
+            }
+            // 평단가(진입가) 점선: 차트 전체 가로로 점선을 긋고, 처음 산 지점에 점을 표시한다.
+            if (_averageEntryBps.HasValue)
+            {
+                float ay = Mathf.Clamp(ValueY(r, _averageEntryBps.Value), r.yMin + 1f, r.yMax - 1f);
+                float ax = DayAxis.CenterX(_averageEntryDay, r.xMin, r.width);
+                for (float x = r.xMin; x < r.xMax; x += 7f)
+                    Quad(vh, x, ay - 0.75f, Mathf.Min(x + 4f, r.xMax), ay + 0.75f, AverageEntryColor);
+                Quad(vh, ax - 3f, ay - 3f, ax + 3f, ay + 3f, AverageEntryColor); // 처음 산 지점 점
             }
             // 네모칸 테두리는 가로줄·봉·띠보다 나중에(맨 위에) 네 변 모두 그려 온전히 보이게 한다.
             // 예약된 구간도 선택 네모칸과 같은 모양(채움 + 네 변 테두리)으로 그린다.

@@ -263,8 +263,9 @@ namespace BlackWhale.Rules
                     .SelectMany(p => p.own.Investments.Where(i => i.companyId == id).Select(i => new RevealedInvestment {
                         playerId = p.player, returnBps = StockEnabled ? StockHistoryRate(p.player, id, context.Turn) : Settlement.CompanyReturnBps(book, i, rules),
                         shares = StockEnabled ? StockSharesForHistory(p.player, id, context.Turn) : 0,
+                        // 주식 모드 매수가 = 진입일 봉의 종가(양봉이면 맨 위, 음봉이면 맨 아래)
                         intervals = i.intervals.Select(v => new RevealedTrade { entryDay = v.entryDay, exitDay = v.exitDay,
-                            returnBps = StockEnabled ? Settlement.ReturnBps(10000 + book.ChangeBps(id, Math.Max(0, v.entryDay - 1)), 10000 + book.ChangeBps(id, v.exitDay)) : book.ChangeBps(id, v.exitDay) - book.ChangeBps(id, rules.entryAtOpen ? Math.Max(0, v.entryDay - 1) : v.entryDay) }).ToArray()
+                            returnBps = StockEnabled ? Settlement.ReturnBps(10000 + book.ChangeBps(id, v.entryDay), 10000 + book.ChangeBps(id, v.exitDay)) : book.ChangeBps(id, v.exitDay) - book.ChangeBps(id, rules.entryAtOpen ? Math.Max(0, v.entryDay - 1) : v.entryDay) }).ToArray()
                     })).ToArray() }).ToArray();
         }
 

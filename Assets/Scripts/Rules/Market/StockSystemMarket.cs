@@ -13,6 +13,10 @@ namespace BlackWhale.Rules
             public bool Active;
             public bool IsShort;
             public Interval[] Plan = Array.Empty<Interval>();
+            /// <summary>실시간 매수: 진입한 시점의 공개 일차(ProcessedDay). 해당 일차 종가로 즉시 체결된다. -1 = 실시간 매수 아님.</summary>
+            public int BoughtDay = -1;
+            /// <summary>이 주식의 매수가(0일 대비 bps) = 산 날 봉의 종가(양봉이면 맨 위, 음봉이면 맨 아래). 봉이 닫힌 뒤 정해진다.</summary>
+            public int EntryBps;
         }
         private readonly Dictionary<string, List<StockFill>> fills = InvestmentRules.CompanyIds.ToDictionary(id => id, id => new List<StockFill>());
         private bool liveTrading;
@@ -81,6 +85,7 @@ namespace BlackWhale.Rules
                 copy.Slots[i].Claim = original.Slots[i].Claim; copy.Slots[i].Active = original.Slots[i].Active;
                 copy.Slots[i].IsShort = original.Slots[i].IsShort;
                 copy.Slots[i].Plan = Copy(original.Slots[i].Plan);
+                copy.Slots[i].BoughtDay = original.Slots[i].BoughtDay; copy.Slots[i].EntryBps = original.Slots[i].EntryBps;
             }
             return copy;
         }
@@ -136,7 +141,7 @@ namespace BlackWhale.Rules
                 p.Discount = 0; p.PendingDiscount = 0;
                 // The previous turn's profit is already in assets/history. Each new turn
                 // starts with all thirty slots in BANK and every company supply unclaimed.
-                foreach (var slot in p.Slots) { slot.Claim = null; slot.Active = false; slot.IsShort = false; slot.Plan = Array.Empty<Interval>(); }
+                foreach (var slot in p.Slots) { slot.Claim = null; slot.Active = false; slot.IsShort = false; slot.BoughtDay = -1; slot.EntryBps = 0; slot.Plan = Array.Empty<Interval>(); }
                 foreach (string company in InvestmentRules.CompanyIds) {
                     p.Shares[company] = 0;
                     Array.Clear(p.DailyQuantity[company], 0, 31); p.Gain[company] = 0; p.HiddenGain[company] = 0;
@@ -166,7 +171,10 @@ namespace BlackWhale.Rules
         /// do not reduce this value.
         /// </summary>
         public LiveAssetRow[] GetLiveAssets()
-            => players.Select(player => new LiveAssetRow { playerId = player, totalAssets = EstimateStockAssets(player) }).ToArray();
+            => players.Select(player => {
+                long current = EstimateStockAssets(player), start = turnStartAssets.TryGetValue(player, out var value) ? value : 0;
+                return new LiveAssetRow { playerId = player, totalAssets = current, startingAssets = start, turnReturnBps = Settlement.ReturnBps(start, current) };
+            }).ToArray();
         private ShareOwner PublicOwner(string company, string player)
         {
             var p = stockPlayers[player];
@@ -271,6 +279,7 @@ namespace BlackWhale.Rules
             bool majorBanked = MajorShareholderExtraGain(p, company) > 0m;
             bool soldInTurn = p.AugmentSoldCompanies.Contains(company);
             long bonus = EstimateAugmentBonus(player, company);
+            var entry = AverageEntry(p, company);
             int maxQty = p.DailyQuantity[company].Max();
             int liveReturnBps = 0;
             long liveProfit = 0;
@@ -280,7 +289,7 @@ namespace BlackWhale.Rules
                 liveReturnBps = (int)Math.Round(10000m * totalGain / maxQty);
                 liveProfit = (long)Math.Round(investable * totalGain / StockRules.Slots, MidpointRounding.AwayFromZero);
             }
-            return new PortfolioHolding { companyId = company, shares = p.Shares[company], activeShares = ActiveShares(p, company),
+            return new PortfolioHolding { averageEntryBps = entry.average, entryDay = entry.firstDay, companyId = company, shares = p.Shares[company], activeShares = ActiveShares(p, company),
                 consecutiveTurns = p.Streak[company], buyDays = buyDays, heldDays = heldDays, totalHeldDays = totalHeldDays,
                 steadyBuyReady = steadyReady, holdToEndReady = holdReady, majorShareholderReady = majorReady, majorShareholderBanked = majorBanked, soldInTurn = soldInTurn,
                 estimatedAugmentBonus = bonus, liveReturnBps = liveReturnBps, liveProfit = liveProfit };
@@ -314,18 +323,23 @@ namespace BlackWhale.Rules
                 }
                 return new RuleResult("INSUFFICIENT_SHARES");
             }
-            if (target == 0 || (current > 0 && target < 0) || (current < 0 && target > 0))
+            bool sideChanged = current != 0 && target != 0 && Math.Sign(current) != Math.Sign(target);
+            if (target == 0 || sideChanged)
                 RealizeAugmentBonus(p, context.PlayerId, company);
-            foreach (var slot in p.Slots.Where(s => s.Claim == company)) {
+            int kept = sideChanged ? 0 : Math.Min(Math.Abs(current), Math.Abs(target));
+            foreach (var slot in p.Slots.Where(s => s.Claim == company).Skip(kept).ToList()) {
                 slot.Active = false;
                 slot.Claim = null;
                 slot.IsShort = false;
+                slot.BoughtDay = -1;
+                slot.EntryBps = 0;
             }
-            bool isShort = target < 0;
-            foreach (var slot in p.Slots.Where(s => s.Claim == null).Take(Math.Abs(target))) {
+            foreach (var slot in p.Slots.Where(s => s.Claim == null).Take(Math.Abs(target) - kept).ToList()) {
                 slot.Active = true;
                 slot.Claim = company;
-                slot.IsShort = isShort;
+                slot.IsShort = target < 0;
+                slot.BoughtDay = ProcessedDay;
+                slot.EntryBps = market.ChangeBps(company, ProcessedDay);
             }
             p.Shares[company] = target;
             if (current > 0 && target < current) p.AugmentSoldCompanies.Add(company);
@@ -502,6 +516,7 @@ namespace BlackWhale.Rules
                     if (!liveTrading && company == "BANK" && p.BankPlan.Length > 0 && !p.BankPlan.Any(i => i.entryDay <= day && day <= i.exitDay)) continue;
                     // Each slot represents a fixed share of the turn's starting capital.
                     // Sum chart percentage-point differences across held days, without price ratios or compounding.
+                    // 실시간 매수는 이미 공개된 ProcessedDay 종가로 즉시 체결되므로, 다음 날부터 바로 등락이 반영된다.
                     decimal change = (market.ChangeBps(company, day) - market.ChangeBps(company, day - 1)) / 10000m;
                     // 하락장 탐색기 선물 매도(숏) 포지션: 하락 시 수익, 상승 시 손실
                     if (slot.IsShort && company != "BANK") change = -change;
@@ -543,6 +558,13 @@ namespace BlackWhale.Rules
                     if (p.Shares[company] >= 0) p.AugmentHeldDays[company]++;
                 CloseLeverageDay(entry.Key, p, day, leverageChange, leverageHeld);
             }
+        }
+        /// <summary>지금 들고 있는 주식들의 평균 매수가(평단가, 0일 대비 bps)와 그중 가장 이른 진입일.</summary>
+        private (int average, int firstDay) AverageEntry(StockPlayer p, string company)
+        {
+            var held = p.Slots.Where(s => s.Active && s.Claim == company && s.BoughtDay >= 0).ToArray();
+            if (held.Length == 0 || company == "BANK") return (0, 0);
+            return ((int)Math.Round(held.Average(s => (double)s.EntryBps), MidpointRounding.AwayFromZero), held.Min(s => s.BoughtDay));
         }
         private static Interval[] HeldIntervals(int[] quantities)
         {

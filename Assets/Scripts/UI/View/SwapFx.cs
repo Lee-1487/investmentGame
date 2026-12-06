@@ -1,6 +1,6 @@
 // [실험] 교환(견제) 턴 연출. 값은 서버 결과 그대로이고, 보이는 효과만 담당한다.
 // - Intro: 교환 턴이 시작되면 화면 전체를 덮는 카드로 '이번 턴 당신은 P4의 계좌를 운용합니다'를 크게 보여 준다.
-//          클릭하거나 7초가 지나면 닫힌다.
+//          플레이어 색상은 유지하며 자산 변경을 보여 준 뒤, 클릭하거나 3.6초가 지나면 닫힌다.
 // - Ceremony: 교환 턴 정산 때 '견제왕 발표'. 누가 누구를 몇 % 떨어뜨렸는지 한 줄씩(덜 떨어뜨린 사람부터) 공개하고,
 //             마지막에 1등(견제왕)과 보너스 수익률을 발표한다. 클릭하거나 끝나고 6초 뒤 닫힌다.
 using System;
@@ -38,25 +38,34 @@ namespace BlackWhale.UI.View
             return label;
         }
 
-        public static void Intro(RectTransform screen, string target, string hunter, int bonusPercent)
+        public static void Intro(RectTransform screen, string target, string hunter, int bonusPercent,
+            string playerId = null, string playerName = null, long ownAssets = 0, long targetAssets = 0)
         {
             if (screen == null) return;
-            var root = Overlay(screen, "SwapIntro", 7f);
-            var top = UiKit.Panel(root, "TopLine", Red); UiKit.Place(top.rectTransform, new Vector2(.5f, .5f), new Vector2(.5f, .5f), new Vector2(0, 175), new Vector2(760, 3));
-            var bottom = UiKit.Panel(root, "BottomLine", Red); UiKit.Place(bottom.rectTransform, new Vector2(.5f, .5f), new Vector2(.5f, .5f), new Vector2(0, -175), new Vector2(760, 3));
-            var title = Line(root, "<color=" + RedHex + ">교환 턴</color>", 72, 115, 100, FontStyle.Bold);
-            var main = Line(root, "이번 턴, 당신은 <color=" + RedHex + "><b>" + target + "</b></color>의 계좌를 운용합니다", 34, 25, 60);
-            var goal = Line(root, "목표: <b>" + target + "의 돈을 최대한 떨어뜨리기</b>", 30, -35, 50);
-            var rule = Line(root, "가장 많이 떨어뜨린 1명(견제왕)이 그 하락률의 " + bonusPercent + "%를 수익률로 받습니다", 20, -90, 36);
-            var mine = Line(root, "<color=#9A9A9A>내 계좌는 " + hunter + "가 운용합니다 · 화면을 누르면 시작</color>", 18, -135, 30);
-            UiAnim.Pulse(title.rectTransform.parent as RectTransform, 0f, 1.15f);
-            UiAnim.Rise(main.rectTransform.parent as RectTransform, 0.3f);
-            UiAnim.Rise(goal.rectTransform.parent as RectTransform, 0.8f);
-            UiAnim.Rise(rule.rectTransform.parent as RectTransform, 1.3f);
-            UiAnim.Rise(mine.rectTransform.parent as RectTransform, 1.6f);
+            var root = Overlay(screen, "SwapIntro", 3.6f);
+            Line(root, "<color=" + RedHex + ">계좌 교환</color>", 48, 180, 66, FontStyle.Bold);
+            Line(root, "플레이어 색상은 그대로 · 이번 턴 운용 자산만 변경됩니다", 23, 121, 40);
+            Color identity = Palette.Player(playerId);
+            RectTransform MakeCard(string name, float x, string caption, long assets)
+            {
+                var frame = UiKit.Panel(root, name, identity, rounded: true).rectTransform;
+                UiKit.Place(frame, new Vector2(.5f, .5f), new Vector2(.5f, .5f), new Vector2(x, 10), new Vector2(350, 130));
+                var inside = UiKit.Panel(frame, "Inside", Palette.Card).rectTransform; UiKit.Stretch(inside, 3, 3, 3, 3);
+                var label = UiKit.Label(inside, caption, 17, identity, TextAnchor.UpperCenter, FontStyle.Bold); UiKit.Stretch(label.rectTransform, 10, 15, 10, 60);
+                var amount = UiKit.Label(inside, DisplayFormat.Money(assets), 25, Palette.Text, TextAnchor.MiddleCenter, FontStyle.Bold);
+                amount.name = name + "Amount"; UiKit.Stretch(amount.rectTransform, 10, 48, 10, 8);
+                if (name == "SwapTargetAssets") UiAnim.Count(amount, ownAssets, targetAssets, v => DisplayFormat.Money(v), .9f, .15f);
+                return frame;
+            }
+            var source = MakeCard("SwapOwnAssets", -210, (playerName ?? "나") + " · 내 자산", ownAssets);
+            var destination = MakeCard("SwapTargetAssets", 210, target + " 계좌 · 내가 운용", targetAssets);
+            Line(root, "→", 36, 10, 60);
+            Line(root, "목표: 조종한 계좌의 누적 손실률을 가장 크게 만들기", 23, -100, 42);
+            Line(root, "내 계좌는 " + hunter + "가 운용 · 견제왕 보너스 " + bonusPercent + "% · 클릭하면 바로 시작", 16, -151, 30);
+            UiAnim.Slide(source, new Vector2(-330, 10), new Vector2(-210, 10), .65f);
+            UiAnim.Slide(destination, new Vector2(330, 10), new Vector2(210, 10), .65f);
             UiSound.Play(UiSound.Kind.Turn);
         }
-
         public static void Ceremony(RectTransform screen, ScoreRow[] rows, string me, Func<string, string> displayName = null)
         {
             if (screen == null || rows == null) return;

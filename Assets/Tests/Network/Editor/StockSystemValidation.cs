@@ -70,6 +70,7 @@ namespace BlackWhale.Tests
             var names = new List<string>();
             Action<string, Action> run = (name, test) => { test(); names.Add("STOCK-SYSTEM/" + name); };
             run("intraday-position-changes-and-settlement", Draft);
+            run("live-buys-fill-at-the-buy-day-close-and-report-average-entry", CloseFill);
             run("hidden-loss-control-day-boundaries-live-and-reserved-settlement", HiddenLossControl);
             run("percentage-point-settlement-at-zero-chart-price", PercentagePointSettlement);
             run("information-then-thirty-live-closes-and-market-reveal", Timeline);
@@ -85,11 +86,12 @@ namespace BlackWhale.Tests
             run("bank-reservations-limit-interest-and-idle-slots-return-to-cash", BankIntervals);
             run("classified-augment-candidates-and-choice-request-replay", Augments);
             run("individual-rerolls-six-distinct-candidates-replay-deadline-and-checkpoint", Rerolls);
-            run("downturn-regions-reentry-repeated-conversion-carry-and-settlement", DownturnExplorer);
+            run("downturn-short-supply-checkpoint-and-settlement", DownturnExplorer);
             run("six-turns-augmentation-schedule-reset-timeouts-and-final-ranking", SixTurns);
             run("turn-start-restores-all-stock-supply-and-bank-preserving-assets-and-history", ResetHoldings);
             run("private-analysis-public-portfolio-copy-and-json-integers", Copies);
             run("classified-augment-effects-information-ledger-and-cumulative-holding-boundaries", Effects);
+            run("host-lobby-kick-removes-player-frees-slot-and-preserves-reason", LobbyKick);
             return names.ToArray();
         }
         public static string[] RunAugments()
@@ -135,8 +137,67 @@ namespace BlackWhale.Tests
                 .Single(c => c.companyId == "AI").investments.Single(i => i.playerId == "P1");
             Check(investment.intervals.Single().entryDay == 1 && investment.intervals.Single().exitDay == 3, "history reflects only days invested");
             var prices = h.Market.GetWindow(1, "AI", 1, 3).Select(v => (10000m + v) / 10000m).ToArray();
-            decimal gain = 10 * (prices[0] - 1) + 4 * (prices[1] - prices[0]) + 6 * (prices[2] - prices[1]);
-            Check(investment.returnBps == (int)Math.Round(10000m * gain / 10), "realized profits include partial exit and re-entry at the observed close");
+            // A live buy fills immediately at the currently revealed day's close, so subsequent days reflect full moves.
+            decimal gain = 10 * (prices[0] - 1m) + 4 * (prices[1] - prices[0]) + 6 * (prices[2] - prices[1]);
+            Check(investment.returnBps == (int)Math.Round(10000m * gain / 10), "realized profits include partial exit and immediate re-entry on the revealed day");
+        }
+        private static void CloseFill()
+        {
+            // AI: day1 -500 (bearish), day2 +300 (bullish), day3 -200 (bearish), day4 +100.
+            int[] deltas = { 0, -500, 300, -200, 100 };
+            Func<int, MarketData> source = turn => new MarketData { turn = turn,
+                companies = InvestmentRules.CompanyIds.Select(company => {
+                    var values = new int[31];
+                    for (int day = 1; day <= 30; day++) values[day] = values[day - 1] + (company == "AI" && day < deltas.Length ? deltas[day] : 0);
+                    return new CompanyMarketData { companyId = company, dailyChangesBps = values, publicBundleIndices = Array.Empty<int>() };
+                }).ToArray() };
+            var m = new MarketService(source, new InvestmentRules { initialAssets = StockRules.InitialAssets, entryAtOpen = true, minHoldingDays = 1, maxHoldingDays = 30, maxIntervalsPerCompany = 0 });
+            typeof(MarketService).GetProperty("StockEnabled").SetValue(m, true);
+            m.BeginTurn(new RequestContext("FILL", 1, Protocol.Info), Players);
+            m.BeginLiveTrading();
+            Func<string, int, bool> buy = (player, shares) => m.SetPosition(new RequestContext("FILL", 1, Protocol.Investment, player),
+                new ShareOrder { companyId = "AI", targetShares = shares }).Success;
+            Func<string, PortfolioHolding> ai = player => m.GetPortfolio(player).holdings.Single(x => x.companyId == "AI");
+            Func<string, long> value = player => m.GetLiveAssets().Single(r => r.playerId == player).totalAssets;
+            long start = StockRules.InitialAssets;
+            m.SimulateDay(); // Day 1 reveals at -500
+            Check(buy("P1", 5), "P1 buys five on day 1 once day 1 is revealed");
+            Check(ai("P1").averageEntryBps == -500 && ai("P1").entryDay == 1, "bearish candle: buy fills immediately on day 1 at its close");
+            Check(value("P1") == start, "entering on day 1 starts with zero gain/loss on day 1");
+            m.SimulateDay(); // Day 2 reveals at -200 (+300 move)
+            Check(buy("P2", 10), "P2 buys ten on day 2 once day 2 is revealed");
+            Check(ai("P2").averageEntryBps == -200 && ai("P2").entryDay == 2, "bullish candle: buy fills immediately on day 2 at its close");
+            Check(value("P2") == start, "entering on day 2 starts with zero gain/loss on day 2");
+            m.SimulateDay(); // Day 3 reveals at -400 (-200 move)
+            Check(buy("P1", 10), "P1 adds five on day 3 once day 3 is revealed");
+            Check(ai("P1").averageEntryBps == (5 * -500 + 5 * -400) / 10 && ai("P1").entryDay == 1, "average entry is weighted immediately by held shares");
+            m.SimulateDay(); // Day 4 reveals at -300 (+100 move)
+            // P1: first five +300 -200 +100, second five +100. P2: ten -200 +100.
+            Check(value("P1") == start + (long)Math.Round(start * (5 * .02m + 5 * .01m) / 30, MidpointRounding.AwayFromZero), "P1 value follows immediate revealed-day fills");
+            Check(value("P2") == start + (long)Math.Round(start * (10 * -.01m) / 30, MidpointRounding.AwayFromZero), "P2 value follows immediate revealed-day fills");
+            Check(buy("P1", 5) && ai("P1").averageEntryBps == -500 && ai("P1").entryDay == 1,
+                "partial liquidation preserves the entry price of retained shares");
+            Check(buy("P1", 5) && ai("P1").averageEntryBps == -500,
+                "unchanged target does not replace existing fills");
+            Check(m.SetPosition(new RequestContext("FILL", 1, Protocol.Investment, "P1"), new ShareOrder { companyId = "AI", targetShares = 0 }).Success
+                && ai("P1").entryDay == 0, "selling everything clears the average");
+            var copy = DtoCopy.Copy(m.GetPortfolio("P2")).holdings.Single(x => x.companyId == "AI");
+            Check(copy.averageEntryBps == -200 && copy.entryDay == 2, "average entry survives the client copy");
+            m.BeginTurn(new RequestContext("FILL", 2, Protocol.Info), Players);
+            OwnedAugments(m, "P3").Add("DOWNTURN_EXPLORER");
+            m.BeginLiveTrading();
+            Func<int, bool> sellShort = shares => m.SetPosition(new RequestContext("FILL", 2, Protocol.Investment, "P3"),
+                new ShareOrder { companyId = "AI", targetShares = shares }).Success;
+            m.SimulateDay();
+            Check(sellShort(-3) && ai("P3").averageEntryBps == -500, "short entry records the revealed close");
+            m.SimulateDay();
+            Check(sellShort(-6) && ai("P3").averageEntryBps == -350 && ai("P3").entryDay == 1,
+                "adding shorts preserves existing entry prices and weights new fills");
+            Check(sellShort(-3) && ai("P3").averageEntryBps == -500, "partial short cover preserves remaining entry prices");
+            var shortCopy = DtoCopy.Copy(m.GetPortfolio("P3")).holdings.Single(x => x.companyId == "AI");
+            Check(shortCopy.averageEntryBps == ai("P3").averageEntryBps && shortCopy.liveProfit == ai("P3").liveProfit
+                && shortCopy.liveReturnBps == ai("P3").liveReturnBps, "client copy preserves average entry and live short profit together");
+            Check(sellShort(0) && ai("P3").entryDay == 0, "covering all shorts clears the entry price");
         }
         private static void PercentagePointSettlement()
         {
@@ -194,8 +255,8 @@ namespace BlackWhale.Tests
             var h = new Harness(); h.Choose(); h.FinishInfo(); h.Room.DrainMessages();
             double start = h.Clock.Seconds;
             Check(h.Market.ProcessedDay == 0 && !h.Room.DrainMessages().Any(m => m.Message.type == "MARKET_REVEAL"), "market remains hidden until plans are final");
-            Check(h.Room.Snapshot().phaseEndsAtServerSeconds == start + 60, "sixty seconds of live trading");
-            for (int day = 1; day <= 29; day++) {
+            Check(h.Room.Snapshot().phaseEndsAtServerSeconds == start + 60 + StockRules.FinalDayPauseSeconds, "sixty seconds of live trading plus final-day pause");
+            for (int day = 1; day <= 30; day++) {
                 h.Clock.Seconds = start + day * 2 - .001; h.Room.Tick();
                 Check(h.Market.ProcessedDay == day - 1, "no early close");
                 h.Clock.Seconds += .001; h.Room.Tick();
@@ -203,8 +264,11 @@ namespace BlackWhale.Tests
                 Check(view.portfolio.processedDay == day && view.companies.All(c =>
                     c.visibleWindows.Single(w => w.source == "MARKET").dailyChangesBps.Length == day), "all companies reveal one more day");
             }
+            Check(h.Room.Snapshot().phase == Protocol.Investment && h.Market.ProcessedDay == 30, "day thirty close pauses in live view before reveal");
+            h.Clock.Seconds = start + 60 + StockRules.FinalDayPauseSeconds - .001; h.Room.Tick();
+            Check(h.Room.Snapshot().phase == Protocol.Investment, "final-day pause lasts full two seconds");
             h.Deadline();
-            Check(h.Room.Snapshot().phase == Protocol.Reveal && h.Market.ProcessedDay == 30, "thirtieth close ends trading");
+            Check(h.Room.Snapshot().phase == Protocol.Reveal && h.Market.ProcessedDay == 30, "pause expiry ends trading");
             Check(h.Room.DrainMessages().Count(m => m.Message.type == "MARKET_REVEAL") == 4, "one market reveal per player");
         }
         private static void ConfiguredDayTiming()
@@ -214,24 +278,28 @@ namespace BlackWhale.Tests
                 h.Choose(); h.FinishInfo();
                 double start = h.Clock.Seconds;
                 Check(h.Room.Snapshot().lobbySettings.daySeconds == seconds, "configured day duration is public");
-                Check(h.Room.Snapshot().phaseEndsAtServerSeconds == start + 30 * seconds, "investment deadline uses thirty configured days");
-                Check(StockRules.CurrentDay(h.Room.Snapshot(), h.Market.GetPortfolio("P1")) == 1, "first trading day is active immediately");
+                Check(h.Room.Snapshot().phaseEndsAtServerSeconds == start + 30 * seconds + StockRules.FinalDayPauseSeconds, "investment deadline uses thirty configured days plus final-day pause");
+                Check(!StockRules.CurrentDay(h.Room.Snapshot(), h.Market.GetPortfolio("P1")).HasValue, "no day is highlighted before day one reveals");
                 h.Clock.Seconds = start + seconds - .001; h.Room.Tick();
                 Check(h.Market.ProcessedDay == 0, "no premature close");
                 h.Clock.Seconds = start + seconds; h.Room.Tick();
-                Check(h.Market.ProcessedDay == 1 && StockRules.CurrentDay(h.Room.Snapshot(), h.Market.GetPortfolio("P1")) == 2, "one configured interval closes day one and activates day two");
+                Check(h.Market.ProcessedDay == 1 && StockRules.CurrentDay(h.Room.Snapshot(), h.Market.GetPortfolio("P1")) == 1, "one configured interval reveals and highlights day one");
                 h.Clock.Seconds = start + 3 * seconds + .25; h.Room.Tick();
                 Check(h.Market.ProcessedDay == 3, "late frames process every elapsed configured interval");
                 Check(h.Room.SetPaused(true), "pause configured timeline");
                 h.Clock.Seconds += 100; h.Room.Tick();
-                Check(h.Market.ProcessedDay == 3 && StockRules.CurrentDay(h.Room.Snapshot(), h.Market.GetPortfolio("P1")) == 4, "pause keeps the current day fixed");
+                Check(h.Market.ProcessedDay == 3 && StockRules.CurrentDay(h.Room.Snapshot(), h.Market.GetPortfolio("P1")) == 3, "pause keeps the current day fixed");
                 Check(h.Room.SetPaused(false), "resume configured timeline");
                 h.Clock.Seconds += seconds; h.Room.Tick();
                 Check(h.Market.ProcessedDay == 4, "resume continues with the configured interval");
                 h.Clock.Seconds = start + 100 + 30 * seconds - .001; h.Room.Tick();
-                Check(h.Market.ProcessedDay == 29 && StockRules.CurrentDay(h.Room.Snapshot(), h.Market.GetPortfolio("P1")) == 30, "last day remains visible until its close");
+                Check(h.Market.ProcessedDay == 29 && StockRules.CurrentDay(h.Room.Snapshot(), h.Market.GetPortfolio("P1")) == 29, "day twenty-nine stays highlighted until day thirty reveals");
                 h.Clock.Seconds += .001; h.Room.Tick();
-                Check(h.Market.ProcessedDay == 30 && h.Room.Snapshot().phase == Protocol.Reveal, "last configured close starts market reveal");
+                Check(h.Market.ProcessedDay == 30 && h.Room.Snapshot().phase == Protocol.Investment && StockRules.CurrentDay(h.Room.Snapshot(), h.Market.GetPortfolio("P1")) == 30, "day thirty reveals and holds highlighted for final-day pause");
+                h.Clock.Seconds += StockRules.FinalDayPauseSeconds - .001; h.Room.Tick();
+                Check(h.Room.Snapshot().phase == Protocol.Investment, "final-day pause remains active before two seconds");
+                h.Clock.Seconds += .001; h.Room.Tick();
+                Check(h.Market.ProcessedDay == 30 && h.Room.Snapshot().phase == Protocol.Reveal, "last configured close starts market reveal after pause");
                 Check(!StockRules.CurrentDay(h.Room.Snapshot(), h.Market.GetPortfolio("P1")).HasValue, "current-day highlight ends with live trading");
             }
         }
@@ -829,6 +897,35 @@ namespace BlackWhale.Tests
                     Check(rawGain > 0 && foodBps == rawGain * (100 + bonusPct) / 100, "diversify 3+ companies (3+ shares each) grants " + bonusPct + "% bonus at day " + holdDays);
                 }
             }
+        }
+
+        private static void LobbyKick()
+        {
+            var clock = new TestClock();
+            var market = MarketService.CreateStockSystem(31);
+            var room = new GameRoom("KICK", market, new SharedInformationService(market), clock, fixedOrderForFixture: true);
+            Check(room.Join("c1", "Host") == "", "host joins");
+            Check(room.Join("c2", "GuestA") == "", "guest A joins");
+            Check(room.Join("c3", "BotB") == "", "bot B joins");
+            Check(room.RegisterLocalBot("P3"), "register bot B");
+
+            Check(!room.KickLobbyPlayer("P1", out _), "host cannot kick self");
+            Check(!room.KickLobbyPlayer("P4", out _), "cannot kick empty seat");
+            Check(room.KickLobbyPlayer("P2", out string kickedConn) && kickedConn == "c2", "host kicks guest A and receives connection id");
+            Check(room.Snapshot().players.All(p => p.playerId != "P2") && room.Snapshot().players.Length == 2, "kicked guest is removed from lobby roster");
+            Check(room.Join("c5", "GuestC") == "" && room.PlayerForConnection("c5") == "P2", "freed seat can be joined immediately");
+            Check(room.KickLobbyPlayer("P3", out string kickedBotConn) && kickedBotConn == "c3", "host can also kick a lobby bot");
+            Check(room.Join("c6", "GuestD") == "" && room.Join("c7", "GuestE") == "", "fill lobby to 4");
+            int seq = 0;
+            foreach (var conn in new[] { "c1", "c5", "c6", "c7" })
+                Check(room.ProcessCommand(conn, new Command { type = "SET_READY", requestId = "r" + (++seq), payload = new CommandPayload { ready = true } }).success, "ready");
+            Check(room.ProcessCommand("c1", new Command { type = "START_GAME", requestId = "r" + (++seq) }).success, "start game");
+            Check(!room.KickLobbyPlayer("P2", out _), "kick is rejected once the game starts");
+
+            var store = new ClientStateStore();
+            store.Apply(new ServerMessage { type = "ROOM_ENDED", errorCode = ErrorCodes.Kicked });
+            store.Apply(new ServerMessage { type = "DISCONNECTED", errorCode = "HOST_DISCONNECTED" });
+            Check(store.EndReason == ErrorCodes.Kicked, "subsequent socket disconnect does not overwrite KICKED reason");
         }
     }
 }

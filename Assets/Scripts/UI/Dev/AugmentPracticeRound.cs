@@ -51,6 +51,7 @@ namespace BlackWhale.UI.Dev
                 host = new LocalRoomHost(market, new SharedInformationService(market, randomSeed: 17),
                     settings: new GameSettings(60, 1, 20, false), clock: clock);
                 for (int i = 0; i < 4; i++) actors.Add(host.Join(i == 0 ? "나" : "연습 참가자 " + i));
+                controller = new GameClientController(actors[0]);
                 host.Pump();
                 for (int i = 0; i < 4; i++) Send(i, "SET_READY", new CommandPayload { ready = true });
                 Send(0, "START_GAME");
@@ -67,7 +68,6 @@ namespace BlackWhale.UI.Dev
                 sequence = 0;
             }
 
-            controller = new GameClientController(actors[0]);
             host.Pump();
 
             if (found)
@@ -101,7 +101,7 @@ namespace BlackWhale.UI.Dev
             speedButton.name = "PracticeSpeed";
             UiKit.Place((RectTransform)speedButton.transform, new Vector2(1f, .5f), new Vector2(1f, .5f), new Vector2(-148, 0), new Vector2(86, 26));
 
-            var exitBtn = UiKit.Button(bar, "실험실 닫기", 12, Palette.Card, Palette.Text, Close);
+            var exitBtn = UiKit.Button(bar, "증강 목록으로", 12, Palette.Card, Palette.Text, Close);
             exitBtn.name = "ClosePracticeRound";
             UiKit.Place((RectTransform)exitBtn.transform, new Vector2(1f, .5f), new Vector2(1f, .5f), new Vector2(-54, 0), new Vector2(96, 26));
         }
