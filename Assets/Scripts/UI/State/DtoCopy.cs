@@ -103,7 +103,7 @@ namespace BlackWhale.UI.State
                 draw = DrawRules.Copy(s.draw),
                 leverageCount = s.leverageCount, liquidationCount = s.liquidationCount,
                 leverageCompanies = (string[])s.leverageCompanies?.Clone(), liquidatedCompanies = (string[])s.liquidatedCompanies?.Clone(),
-                snipes = s.snipes?.Where(e => e != null).Select(e => new SnipeEvent { shooterId = e.shooterId, targetId = e.targetId, day = e.day,
+                snipes = s.snipes?.Where(e => e != null).Select(e => new SnipeEvent { kind = e.kind, shooterId = e.shooterId, targetId = e.targetId, day = e.day,
                     closedShares = e.closedShares, blockedUntilDay = e.blockedUntilDay, order = e.order }).ToArray()
             };
 
@@ -162,6 +162,7 @@ namespace BlackWhale.UI.State
             leverageTurn = s.leverageTurn, leverageUses = s.leverageUses, leverageStartDay = s.leverageStartDay, leverageReturnBps = s.leverageReturnBps,
             leverageCompany = DrawRules.NullIfEmpty(s.leverageCompany), leverageLiquidated = s.leverageLiquidated,
             snipeUsedTurn = s.snipeUsedTurn, buyBlockedUntilDay = s.buyBlockedUntilDay,
+            halveUsedTurn = s.halveUsedTurn, halvedHits = s.halvedHits,
             augments = (string[])s.augments?.Clone(), candidates = (string[])s.candidates?.Clone(),
             candidateRerolled = (bool[])s.candidateRerolled?.Clone(), downturnEntries = s.downturnEntries, diversifyDays = s.diversifyDays,
             holdings = s.holdings?.Select(CopyHolding).ToArray(),

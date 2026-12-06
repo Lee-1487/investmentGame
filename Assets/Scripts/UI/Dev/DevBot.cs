@@ -125,6 +125,9 @@ namespace BlackWhale.UI.Dev
                 // 저격!: 주식을 많이 들고 있는 상대가 보이면 쏜다(턴당 한 번).
                 if (!s.swapTurn && !controller.Store.HasPending(SnipeRules.Use) && strategy.SnipeTarget(view, s) is string snipeTarget)
                 { controller.UseSnipe(snipeTarget); since = now; return; }
+                // 반토막!: 이번 턴 수익률이 높은 상대를 20일차 이후에 노린다(턴당 한 번).
+                if (!s.swapTurn && !controller.Store.HasPending(HalveRules.Use) && strategy.HalveTarget(view, s) is string halveTarget)
+                { controller.UseHalve(halveTarget); since = now; return; }
                 foreach (var id in strategy.RankStockCompanies(view, s))
                 {
                     var holding = view.portfolio.holdings.FirstOrDefault(v => v.companyId == id);

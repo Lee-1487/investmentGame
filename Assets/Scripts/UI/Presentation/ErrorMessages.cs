@@ -18,6 +18,10 @@ namespace BlackWhale.UI.Presentation
                 case "LEVERAGE_SWAP": return "교환 턴에는 레버리지를 쓸 수 없습니다.";
                 case "LEVERAGE_UNAVAILABLE": return "풀베팅 증강이 있어야 레버리지를 쓸 수 있습니다.";
                 case "SNIPE_USED": return "저격!은 턴마다 1번만 쓸 수 있습니다.";
+                case "HALVE_USED": return "반토막!은 턴마다 1번만 쓸 수 있습니다.";
+                case "HALVE_SWAP": return "교환 턴에는 반토막!을 쓸 수 없습니다.";
+                case "HALVE_UNAVAILABLE": return "반토막! 증강이 있어야 쓸 수 있습니다.";
+                case "HALVE_INVALID_TARGET": return "반토막!을 쓸 수 없는 대상입니다.";
                 case "SNIPE_SWAP": return "교환 턴에는 저격할 수 없습니다.";
                 case "SNIPE_UNAVAILABLE": return "저격! 증강이 있어야 저격할 수 있습니다.";
                 case "SNIPE_INVALID_TARGET": return "저격할 수 없는 대상입니다.";

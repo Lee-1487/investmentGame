@@ -11,6 +11,7 @@ namespace BlackWhale.Rules
     public sealed partial class MarketService : ISnipeMarket
     {
         private readonly Dictionary<string, int> snipeUsedTurn = new Dictionary<string, int>();
+        private readonly Dictionary<string, int> halveUsedTurn = new Dictionary<string, int>();
         private readonly Dictionary<string, (int Turn, int Until)> snipeBlocks = new Dictionary<string, (int, int)>();
         private readonly List<(int Turn, SnipeEvent Event)> snipeLog = new List<(int, SnipeEvent)>();
         private int snipeSeq;
@@ -19,7 +20,7 @@ namespace BlackWhale.Rules
             ? snipeLog.Where(e => e.Turn == turn && turn > 0).Select(e => CopySnipe(e.Event)).ToArray()
             : Array.Empty<SnipeEvent>();
 
-        private static SnipeEvent CopySnipe(SnipeEvent e) => new SnipeEvent { shooterId = e.shooterId, targetId = e.targetId,
+        private static SnipeEvent CopySnipe(SnipeEvent e) => new SnipeEvent { kind = e.kind, shooterId = e.shooterId, targetId = e.targetId,
             day = e.day, closedShares = e.closedShares, blockedUntilDay = e.blockedUntilDay, order = e.order };
 
         /// <summary>이 계좌가 지금 저격 때문에 BANK 외 매수가 막혀 있는지.</summary>
@@ -65,8 +66,29 @@ namespace BlackWhale.Rules
             return new RuleResult();
         }
 
+        /// <summary>반토막!: 이번 턴에 이 계좌가 맞은 횟수(정산·실시간 평가액에서 플러스 수익을 그만큼 절반씩 줄인다).</summary>
+        private int HalveHits(string player)
+            => StockEnabled && turn > 0 ? snipeLog.Count(e => e.Turn == turn && e.Event.kind == HalveRules.Id && e.Event.targetId == player) : 0;
+
+        public RuleResult UseHalve(RequestContext context, string targetPlayerId)
+        {
+            string error = CheckContext(context, Protocol.Investment);
+            if (error != "") return new RuleResult(error);
+            if (!StockEnabled || !liveTrading || allLocked || ProcessedDay >= 30) return new RuleResult("ORDER_LOCKED");
+            if (SwapActive) return new RuleResult("HALVE_SWAP");
+            if (!stockPlayers.TryGetValue(context.PlayerId, out var shooter) || !shooter.Augments.Contains(HalveRules.Id)) return new RuleResult("HALVE_UNAVAILABLE");
+            if (halveUsedTurn.TryGetValue(context.PlayerId, out int used) && used == turn) return new RuleResult("HALVE_USED");
+            if (string.IsNullOrEmpty(targetPlayerId) || targetPlayerId == context.PlayerId || !stockPlayers.ContainsKey(targetPlayerId))
+                return new RuleResult("HALVE_INVALID_TARGET");
+            halveUsedTurn[context.PlayerId] = turn;
+            snipeLog.Add((turn, new SnipeEvent { kind = HalveRules.Id, shooterId = context.PlayerId, targetId = targetPlayerId, day = ProcessedDay, order = ++snipeSeq }));
+            return new RuleResult();
+        }
+
         private void DecorateSnipePortfolio(string player, PortfolioState state)
         {
+            if (halveUsedTurn.TryGetValue(player, out int halved)) state.halveUsedTurn = halved;
+            state.halvedHits = HalveHits(player);
             if (snipeUsedTurn.TryGetValue(player, out int used)) state.snipeUsedTurn = used;
             if (snipeBlocks.TryGetValue(player, out var b) && b.Turn == turn && ProcessedDay < b.Until) state.buyBlockedUntilDay = b.Until;
         }
@@ -74,12 +96,14 @@ namespace BlackWhale.Rules
         private Action CaptureSnipeState()
         {
             var used = new Dictionary<string, int>(snipeUsedTurn);
+            var halved = new Dictionary<string, int>(halveUsedTurn);
             var blocks = new Dictionary<string, (int, int)>(snipeBlocks);
             var log = snipeLog.Select(e => (e.Turn, CopySnipe(e.Event))).ToList();
             int seq = snipeSeq;
             return () =>
             {
                 snipeUsedTurn.Clear(); foreach (var v in used) snipeUsedTurn[v.Key] = v.Value;
+                halveUsedTurn.Clear(); foreach (var v in halved) halveUsedTurn[v.Key] = v.Value;
                 snipeBlocks.Clear(); foreach (var v in blocks) snipeBlocks[v.Key] = v.Value;
                 snipeLog.Clear(); snipeLog.AddRange(log.Select(e => (e.Item1, CopySnipe(e.Item2))));
                 snipeSeq = seq;

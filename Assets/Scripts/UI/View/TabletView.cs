@@ -988,20 +988,31 @@ namespace BlackWhale.UI.View
         private float _snipeArmedAt;
         private int _lastSnipeCount, _snipeHintTurn;
 
-        /// <summary>전광판 칸 클릭: 저격할 수 있으면 첫 클릭은 조준(3초), 같은 칸을 한 번 더 누르면 발사.</summary>
+        /// <summary>지금 쓸 수 있는 저격류 증강: 저격!(SNIPE) 또는 반토막!(HALVE). 없으면 null.</summary>
+        private string ReadyAttack(PublicState s, PortfolioState p)
+        {
+            if (SnipeRules.CanUse(s, p) && !Store.HasPending(SnipeRules.Use)) return SnipeRules.Id;
+            if (HalveRules.CanUse(s, p) && !Store.HasPending(HalveRules.Use)) return HalveRules.Id;
+            return null;
+        }
+        private static string AttackName(string id) => id == HalveRules.Id ? "반토막" : "저격";
+
+        /// <summary>전광판 칸 클릭: 저격류 증강을 쓸 수 있으면 첫 클릭은 조준(3초), 같은 칸을 한 번 더 누르면 발사.</summary>
         public void OnRankSlotClicked(string playerId)
         {
             var s = Store.Public; var p = Store.View?.portfolio;
-            if (!SnipeRules.CanTarget(s, p, _c.LocalPlayerId, playerId) || Store.HasPending(SnipeRules.Use)) return;
+            string attack = ReadyAttack(s, p);
+            if (attack == null || string.IsNullOrEmpty(playerId) || playerId == _c.LocalPlayerId) return;
             if (_snipeArmed == playerId && Time.unscaledTime - _snipeArmedAt <= SnipeArmSeconds)
             {
                 _snipeArmed = null;
-                if (_c.UseSnipe(playerId) == CommandStatus.Sent) UiSound.Play(UiSound.Kind.Sell);
+                var sent = attack == HalveRules.Id ? _c.UseHalve(playerId) : _c.UseSnipe(playerId);
+                if (sent == CommandStatus.Sent) UiSound.Play(UiSound.Kind.Sell);
                 return;
             }
             _snipeArmed = playerId; _snipeArmedAt = Time.unscaledTime;
             UiSound.Play(UiSound.Kind.Turn);
-            ShowBannerAlways("<color=#FF5A5A><b>" + PlayerName(playerId) + "</b></color> 조준 중 · 3초 안에 한 번 더 누르면 <color=#FF5A5A><b>저격!</b></color>");
+            ShowBannerAlways("<color=#FF5A5A><b>" + PlayerName(playerId) + "</b></color> 조준 중 · 3초 안에 한 번 더 누르면 <color=#FF5A5A><b>" + AttackName(attack) + "!</b></color>");
         }
 
         /// <summary>매 프레임: 전광판 칸마다 조준 가능/조준 중/매수 금지 일수를 맞춘다.</summary>
@@ -1010,13 +1021,15 @@ namespace BlackWhale.UI.View
             var s = Store.Public; var p = Store.View?.portfolio;
             if (_snipeArmed != null && Time.unscaledTime - _snipeArmedAt > SnipeArmSeconds) _snipeArmed = null;
             bool live = s?.stockSystem == true && s.phase == Protocol.Investment;
-            bool canUse = live && SnipeRules.CanUse(s, p) && !Store.HasPending(SnipeRules.Use);
+            string attack = live ? ReadyAttack(s, p) : null;
+            string attackName = AttackName(attack);
             int day = p?.processedDay ?? 0;
             foreach (var slot in _slots)
             {
                 string id = slot.PlayerId;
-                bool aimable = canUse && !string.IsNullOrEmpty(id) && id != _c.LocalPlayerId;
-                slot.SetSnipe(aimable, aimable && _snipeArmed == id, live ? SnipeRules.BlockedDaysLeft(s, id, day) : 0);
+                bool aimable = attack != null && !string.IsNullOrEmpty(id) && id != _c.LocalPlayerId;
+                slot.SetSnipe(aimable, aimable && _snipeArmed == id, live ? SnipeRules.BlockedDaysLeft(s, id, day) : 0,
+                    attackName, live ? HalveRules.HitsThisTurn(s, id) : 0);
             }
         }
 
@@ -1027,15 +1040,31 @@ namespace BlackWhale.UI.View
             string key = s.turn + "|" + s.developerRevision;
             int count = s.snipes?.Length ?? 0;
             if (key != _snipeKey) { _snipeKey = key; _lastSnipeCount = count; _snipeArmed = null; return; }
-            if (s.phase == Protocol.Investment && _snipeHintTurn != s.turn && SnipeRules.CanUse(s, Store.View?.portfolio))
+            if (s.phase == Protocol.Investment && _snipeHintTurn != s.turn && ReadyAttack(s, Store.View?.portfolio) is string ready)
             {
                 _snipeHintTurn = s.turn;
-                ShowBannerAlways("<color=#FF5A5A><b>저격!</b></color> 사용 가능 · 왼쪽 전광판에서 상대 칸을 <b>두 번</b> 누르면 그 사람의 주식을 전부 강제 매도시킵니다.");
+                ShowBannerAlways(ready == HalveRules.Id
+                    ? "<color=#FF5A5A><b>반토막!</b></color> 사용 가능 · 왼쪽 전광판에서 상대 칸을 <b>두 번</b> 누르면 그 사람의 이번 턴 수익이 절반이 됩니다."
+                    : "<color=#FF5A5A><b>저격!</b></color> 사용 가능 · 왼쪽 전광판에서 상대 칸을 <b>두 번</b> 누르면 그 사람의 주식을 전부 강제 매도시킵니다.");
             }
             if (count <= _lastSnipeCount) { _lastSnipeCount = count; return; }
             foreach (var e in s.snipes.Skip(_lastSnipeCount).Where(e => e != null))
             {
                 bool meShot = e.shooterId == _c.LocalPlayerId, meHit = e.targetId == _c.LocalPlayerId;
+                if (e.kind == HalveRules.Id)
+                {
+                    const string effect = "이번 턴 수익 50% 감소 (손실이면 그대로)";
+                    ShowBannerAlways(meHit
+                        ? "<color=#FF5A5A><b>" + PlayerName(e.shooterId) + "에게 반토막당했다!</b></color> " + effect
+                        : meShot
+                        ? "<color=#FF5A5A><b>" + PlayerName(e.targetId) + " 반토막 성공!</b></color> " + effect
+                        : "<color=#FF5A5A><b>" + PlayerName(e.shooterId) + " → " + PlayerName(e.targetId) + " 반토막!</b></color> " + effect);
+                    UiSound.Play(UiSound.Kind.Warning);
+                    var hitSlot = _slots.FirstOrDefault(x => x.PlayerId == e.targetId);
+                    if (hitSlot != null) SnipeHitFx.Play(hitSlot.Rect);
+                    if (meHit) MoneyFx.Loss(FullFxLayer, ScreenRect);
+                    continue;
+                }
                 string shares = e.closedShares > 0 ? "보유 주식 " + e.closedShares + "주 강제 매도" : "보유 주식 없음";
                 string msg = meHit
                     ? "<color=#FF5A5A><b>" + PlayerName(e.shooterId) + "에게 저격당했다!</b></color> " + shares + " · " + SnipeRules.BlockDays + "일 동안 매수 금지 (BANK·매도는 가능)"
@@ -1805,6 +1834,15 @@ namespace BlackWhale.UI.View
                 return RowHeight();
             }
 
+            if (id == HalveRules.Id)
+            {
+                bool usedNow = portfolio != null && Store.Public != null && portfolio.halveUsedTurn == Store.Public.turn;
+                string text = usedNow
+                    ? "<b>이번 턴 사용 완료</b>\n<size=10>다음 턴에 다시 1회</size>"
+                    : "<b>사용 가능 1/1</b>\n<size=10>전광판 칸 두 번 클릭</size>";
+                Emit(id + (usedNow ? ":used" : ":ready"), "ConditionProgress", usedNow ? 0f : 1f, !usedNow, text, 0);
+                return RowHeight();
+            }
             if (id == SnipeRules.Id)
             {
                 bool usedNow = portfolio != null && Store.Public != null && portfolio.snipeUsedTurn == Store.Public.turn;
@@ -2380,13 +2418,21 @@ namespace BlackWhale.UI.View
         private readonly Image _aim;
         private readonly Text _aimText;
         private bool _hover, _aimable, _armed;
-        private int _blockedDays;
-        /// <summary>저격 표시: aimable = 이 칸을 쏠 수 있음, armed = 한 번 눌러 둔 상태, blockedDays = 저격당해 매수 금지 남은 일수.</summary>
-        public void SetSnipe(bool aimable, bool armed, int blockedDays)
+        private int _blockedDays, _halvedHits;
+        private string _attackName = "저격";
+        /// <summary>저격류 표시: aimable = 이 칸을 쏠 수 있음, armed = 한 번 눌러 둔 상태, attackName = 쏠 증강 이름(저격/반토막),
+        /// blockedDays = 저격당해 매수 금지 남은 일수, halvedHits = 이번 턴 반토막 맞은 횟수.</summary>
+        public void SetSnipe(bool aimable, bool armed, int blockedDays, string attackName = "저격", int halvedHits = 0)
         {
-            if (_aimable == aimable && _armed == armed && _blockedDays == blockedDays) return;
-            _aimable = aimable; _armed = armed; _blockedDays = blockedDays;
+            if (_aimable == aimable && _armed == armed && _blockedDays == blockedDays && _attackName == attackName && _halvedHits == halvedHits) return;
+            _aimable = aimable; _armed = armed; _blockedDays = blockedDays; _attackName = attackName; _halvedHits = halvedHits;
             ApplySnipe();
+        }
+        private string StatusBadge()
+        {
+            if (_blockedDays > 0) return "<color=#FF5A5A><b>매수 금지 " + _blockedDays + "일</b></color>";
+            if (_halvedHits > 0) return "<color=#FF5A5A><b>수익 반토막" + (_halvedHits > 1 ? " ×" + _halvedHits : "") + "</b></color>";
+            return null;
         }
         private void ApplySnipe()
         {
@@ -2397,9 +2443,9 @@ namespace BlackWhale.UI.View
                 _aim.transform.SetAsLastSibling();
                 // 아래 이름 글자가 비치지 않게 진한 바탕으로 덮는다(조준 중이면 더 밝은 빨강).
                 _aim.color = _armed ? new Color32(0xA8, 0x16, 0x1C, 0xF5) : new Color32(0x4A, 0x0C, 0x10, 0xEC);
-                _aimText.text = _armed ? "한 번 더 눌러\n<size=16>저격!</size>" : "<size=16>◎ 저격</size>\n<size=10>클릭해서 조준</size>";
+                _aimText.text = _armed ? "한 번 더 눌러\n<size=16>" + _attackName + "!</size>" : "<size=16>◎ " + _attackName + "</size>\n<size=10>클릭해서 조준</size>";
             }
-            if (_row != null && _blockedDays > 0) _gap.text = "<color=#FF5A5A><b>매수 금지 " + _blockedDays + "일</b></color>";
+            if (_row != null && StatusBadge() is string badge) _gap.text = badge;
         }
 
         /// <param name="fromIndex">이번에 순서가 바뀌었으면 이 플레이어가 있던 칸 번호, 아니면 -1</param>
@@ -2451,7 +2497,7 @@ namespace BlackWhale.UI.View
                     : "<color=#EF4444>1등과 " + FormatCompactWon(diff) + "</color>";
             }
             else _gap.text = "";
-            if (_blockedDays > 0) _gap.text = "<color=#FF5A5A><b>매수 금지 " + _blockedDays + "일</b></color>";
+            if (StatusBadge() is string badge) _gap.text = badge;
             if (row.SwapReturnBps.HasValue)
             {
                 int rate = row.SwapReturnBps.Value;

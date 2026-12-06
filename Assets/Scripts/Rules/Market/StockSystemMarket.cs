@@ -773,6 +773,7 @@ namespace BlackWhale.Rules
                 decimal totalGain = TotalCompanyGain(player, v.Key, maxQty, out _);
                 profit += (long)Math.Round(investable * totalGain / StockRules.Slots, MidpointRounding.AwayFromZero);
             }
+            profit = HalveRules.Apply(profit, HalveHits(player)); // 반토막!: 플러스 수익이면 실시간 평가액에도 바로 반영
             return Math.Max(0, investable + profit);
         }
         private PlayerSettlement SettleStockPlayer(string player)
@@ -781,15 +782,26 @@ namespace BlackWhale.Rules
             long investable = turnStartAssets[player], profit = 0;
             var p = stockPlayers[player];
             var result = new PlayerSettlement { playerId = player, startingAssets = turnStartAssets[player] };
+            // 반토막!: 이번 턴 총수익이 플러스면 기업별 손익을 같은 비율로 줄여 총수익을 절반(맞은 횟수만큼)으로 만든다.
+            // 줄어든 몫은 증강 효과(augmentBonus, 음수)로 기록해 기본 손익(baseProfit)은 그대로 보인다.
+            int halveHits = HalveHits(player);
+            decimal keep = 1m;
+            if (halveHits > 0)
+            {
+                decimal raw = 0m;
+                foreach (var v in p.DailyQuantity.Where(v => v.Value.Max() > 0))
+                    raw += investable * TotalCompanyGain(player, v.Key, v.Value.Max(), out _) / StockRules.Slots;
+                if (raw > 0) for (int i = 0; i < halveHits; i++) keep = keep * HalveRules.KeepPercent / 100m;
+            }
             foreach (var v in p.DailyQuantity.Where(v => v.Value.Max() > 0))
             {
                 int maxQty = v.Value.Max();
                 long allocated = investable * maxQty / StockRules.Slots;
                 decimal totalGain = TotalCompanyGain(player, v.Key, maxQty, out decimal clampedRawGain);
                 long baseAmount = (long)Math.Round(investable * clampedRawGain / StockRules.Slots, MidpointRounding.AwayFromZero);
-                long amount = (long)Math.Round(investable * totalGain / StockRules.Slots, MidpointRounding.AwayFromZero);
+                long amount = (long)Math.Round(investable * totalGain * keep / StockRules.Slots, MidpointRounding.AwayFromZero);
                 long bonus = amount - baseAmount;
-                int rate = (int)Math.Round(10000m * totalGain / maxQty);
+                int rate = (int)Math.Round(10000m * totalGain * keep / maxQty);
                 result.baseProfit += baseAmount; result.augmentBonus += bonus;
                 result.companyProfits.Add(new CompanyProfit { companyId = v.Key, allocatedAssets = allocated, profit = amount, baseProfit = baseAmount, augmentBonus = bonus, returnBps = rate });
                 profit += amount;

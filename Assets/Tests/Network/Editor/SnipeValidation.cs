@@ -26,6 +26,10 @@ namespace BlackWhale.Tests
             run("blocks-buys-for-five-days", BuyBlock);
             run("once-per-turn-needs-augment-valid-target", Limits);
             run("room-command-public-record", RoomCommand);
+            run("halve-catalog", HalveCatalog);
+            run("halve-cuts-positive-profit-in-half-live-and-settled", HalveProfit);
+            run("halve-leaves-losses-and-stacks", HalveLossAndStack);
+            run("halve-once-per-turn-valid-target-room-command", HalveLimitsAndRoom);
             return names.ToArray();
         }
 
@@ -113,6 +117,98 @@ namespace BlackWhale.Tests
             var fresh = new PortfolioState { augments = new[] { SnipeRules.Id } };
             Check(SnipeRules.CanTarget(s2, fresh, "P1", "P2") && !SnipeRules.CanTarget(s2, fresh, "P1", "P1"), "client: others yes, self no");
             s2.swapTurn = true; Check(!SnipeRules.CanUse(s2, fresh), "client hides it in the swap turn");
+        }
+
+        // ───────── 반토막! ─────────
+        private static MarketService LiveWith(int seed, string augment)
+        {
+            var m = MarketService.CreateStockSystem(seed);
+            m.BeginTurn(new RequestContext("S", 1, Protocol.Info), Players);
+            m.BeginLiveTrading();
+            OwnedAugments(m, "P1").Add(augment);
+            return m;
+        }
+        /// <summary>AI가 30일 동안 곧게 오르거나 내리는 시장(이번 턴 AI 주가를 바꿔 끼운다).</summary>
+        private static MarketService Line(int seed, int amplitudeBps, bool down)
+        {
+            var m = LiveWith(seed, HalveRules.Id);
+            var path = Enumerable.Range(0, 31).Select(d => (down ? -1 : 1) * amplitudeBps * d / 30).ToArray();
+            typeof(MarketService).GetMethod("ApplyDrawnMarket", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(m, new object[] { "AI", path, new int[31] });
+            return m;
+        }
+        private static long Profit(MarketService m, string player) => m.GetSettlementDetail(1).Single(p => p.playerId == player).profit;
+        private static long Live(MarketService m, string player) => m.GetLiveAssets().Single(a => a.playerId == player).totalAssets - m.GetLiveAssets().Single(a => a.playerId == player).startingAssets;
+
+        private static void HalveCatalog()
+        {
+            Check(StockRules.Augments.Contains(HalveRules.Id), "in the augment pool");
+            Check(StockRules.Name(HalveRules.Id) == "반토막!" && StockRules.Category(HalveRules.Id) == StockRules.AttackCategory, "name and attack category");
+            Check(StockRules.Description(HalveRules.Id).Contains("50%") && StockRules.Description(HalveRules.Id).Contains("턴당 1회"), "description");
+            Check(HalveRules.Apply(1000, 1) == 500 && HalveRules.Apply(1000, 2) == 250 && HalveRules.Apply(-1000, 1) == -1000 && HalveRules.Apply(1000, 0) == 1000, "apply rule");
+        }
+
+        private static void HalveProfit()
+        {
+            var m = Line(71, 3000, false);
+            foreach (var p in new[] { "P2", "P3" }) Check(m.SetPosition(Ctx(p), Order("AI", 10)).Success, "buy");
+            for (int d = 0; d < 10; d++) m.SimulateDay();
+            long before = Live(m, "P2");
+            Check(before > 0 && before == Live(m, "P3"), "P2 and P3 are equal and in profit");
+            Check(m.UseHalve(Ctx("P1"), "P2").Success, "P1 halves P2 on day 10");
+            Check(Math.Abs(Live(m, "P2") - before / 2) <= 1, "live ranking shows the halved profit at once");
+            Check(m.GetPortfolio("P2").halvedHits == 1 && m.GetPortfolio("P3").halvedHits == 0, "portfolio shows the hit");
+            while (m.ProcessedDay < 30) m.SimulateDay();
+            m.LockPortfolios(); m.SettleTurn(new RequestContext("S", 1, Protocol.Reveal));
+            long full = Profit(m, "P3"), cut = Profit(m, "P2");
+            Check(full > 0 && Math.Abs(cut - full / 2) <= 2, "settled profit is half (" + cut + " vs " + full + ")");
+            var detail = m.GetSettlementDetail(1).Single(p => p.playerId == "P2");
+            Check(Math.Abs(detail.companyProfits.Sum(c => c.profit) - detail.profit) <= 2, "company profits add up to the halved total");
+            Check(detail.baseProfit == m.GetSettlementDetail(1).Single(p => p.playerId == "P3").baseProfit && detail.augmentBonus < 0, "the cut shows as a negative augment effect");
+        }
+
+        private static void HalveLossAndStack()
+        {
+            var down = Line(72, 3000, true);
+            foreach (var p in new[] { "P2", "P3" }) down.SetPosition(Ctx(p), Order("AI", 10));
+            down.SimulateDay();
+            Check(down.UseHalve(Ctx("P1"), "P2").Success, "halve a loser");
+            while (down.ProcessedDay < 30) down.SimulateDay();
+            down.LockPortfolios(); down.SettleTurn(new RequestContext("S", 1, Protocol.Reveal));
+            Check(Profit(down, "P2") < 0 && Profit(down, "P2") == Profit(down, "P3"), "a loss is left as it is");
+
+            var up = Line(73, 3000, false);
+            OwnedAugments(up, "P4").Add(HalveRules.Id);
+            foreach (var p in new[] { "P2", "P3" }) up.SetPosition(Ctx(p), Order("AI", 10));
+            up.SimulateDay();
+            Check(up.UseHalve(Ctx("P1"), "P2").Success && up.UseHalve(Ctx("P4"), "P2").Success, "two players halve P2");
+            while (up.ProcessedDay < 30) up.SimulateDay();
+            up.LockPortfolios(); up.SettleTurn(new RequestContext("S", 1, Protocol.Reveal));
+            Check(Math.Abs(Profit(up, "P2") - Profit(up, "P3") / 4) <= 2, "two hits keep a quarter");
+        }
+
+        private static void HalveLimitsAndRoom()
+        {
+            var m = LiveWith(74, HalveRules.Id);
+            Check(m.UseHalve(Ctx("P2"), "P1").ErrorCode == "HALVE_UNAVAILABLE", "needs the augment");
+            Check(m.UseSnipe(Ctx("P1"), "P2").ErrorCode == "SNIPE_UNAVAILABLE", "halve does not grant snipe");
+            Check(m.UseHalve(Ctx("P1"), "P1").ErrorCode == "HALVE_INVALID_TARGET", "not yourself");
+            Check(m.UseHalve(Ctx("P1"), "P3").Success, "first use");
+            Check(m.UseHalve(Ctx("P1"), "P4").ErrorCode == "HALVE_USED", "once per turn");
+            var e = m.SnipesThisTurn.Single();
+            Check(e.kind == HalveRules.Id && e.closedShares == 0 && e.blockedUntilDay == 0, "public record is a halve, no block");
+            var s = new PublicState { turn = 1, stockSystem = true, phase = Protocol.Investment, snipes = m.SnipesThisTurn };
+            Check(HalveRules.HitsThisTurn(s, "P3") == 1 && SnipeRules.BlockedDaysLeft(s, "P3", 0) == 0, "client counts the hit, no buy block");
+            Check(m.SetPosition(Ctx("P3"), Order("AI", 1)).Success, "the target can still buy");
+            Check(!HalveRules.CanUse(s, m.GetPortfolio("P1")), "client hides it after use");
+
+            var g = new Game(7743);
+            g.Until(Protocol.Investment);
+            OwnedAugments(g.Market, "P1").Add(HalveRules.Id);
+            Check(g.Send(1, HalveRules.Use, new CommandPayload { targetPlayerId = "P2" }).success, "P1 halves P2 by command");
+            var snap = g.Room.Snapshot();
+            Check(snap.snipes != null && snap.snipes.Length == 1 && snap.snipes[0].kind == HalveRules.Id && snap.snipes[0].targetId == "P2", "everyone sees the halve");
+            Check(DtoCopy.Copy(snap).snipes[0].kind == HalveRules.Id, "client copy keeps the kind");
+            Check(g.Send(1, HalveRules.Use, new CommandPayload { targetPlayerId = "P3" }).errorCode == "HALVE_USED", "second use refused");
         }
 
         private sealed class Game

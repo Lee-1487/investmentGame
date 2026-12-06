@@ -29,15 +29,55 @@ namespace BlackWhale.Shared
         {
             if (s?.snipes == null || string.IsNullOrEmpty(player)) return 0;
             int until = 0;
-            foreach (var e in s.snipes) if (e != null && e.targetId == player && e.blockedUntilDay > until) until = e.blockedUntilDay;
+            foreach (var e in s.snipes) if (e != null && e.kind != HalveRules.Id && e.targetId == player && e.blockedUntilDay > until) until = e.blockedUntilDay;
             return Math.Max(0, until - processedDay);
         }
     }
 
-    /// <summary>저격 한 번의 공개 기록. day = 쏜 시점의 공개 일차, closedShares = 강제 정리된 주식 수(BANK 제외),
-    /// blockedUntilDay = 이 일차가 공개될 때부터 다시 매수할 수 있다.</summary>
+    /// <summary>
+    /// 증강 "반토막!" (공격, 저격류): 실시간 매매 중 왼쪽 전광판에서 다른 플레이어 1명을 골라(두 번 클릭) 쏜다.
+    /// 맞은 사람은 이번 턴 수익이 플러스로 끝나면 그 수익이 절반(50%)으로 줄어든다. 손실이면 그대로다.
+    /// 실시간 순위(평가액)에도 바로 반영된다. 여러 번 맞으면 그만큼 또 절반이 된다(2번 = 25%).
+    /// 턴마다 1번 쓸 수 있고, 교환 턴에는 쓸 수 없다. 누가 누구를 쐈는지는 모두에게 공개된다.
+    /// </summary>
+    public static class HalveRules
+    {
+        public const string Id = "HALVE";
+        public const string Use = "USE_HALVE";
+        public const int KeepPercent = 50;
+
+        public static bool CanUse(PublicState s, PortfolioState p)
+            => s != null && p != null && s.stockSystem && s.phase == Protocol.Investment && !s.swapTurn && !s.paused
+               && p.augments != null && Array.IndexOf(p.augments, Id) >= 0
+               && p.halveUsedTurn != s.turn && p.processedDay < 30;
+
+        public static bool CanTarget(PublicState s, PortfolioState p, string self, string target)
+            => CanUse(s, p) && !string.IsNullOrEmpty(target) && target != self;
+
+        /// <summary>이번 턴 공개 기록 중 이 플레이어가 반토막을 맞은 횟수.</summary>
+        public static int HitsThisTurn(PublicState s, string player)
+        {
+            if (s?.snipes == null || string.IsNullOrEmpty(player)) return 0;
+            int n = 0;
+            foreach (var e in s.snipes) if (e != null && e.kind == Id && e.targetId == player) n++;
+            return n;
+        }
+
+        /// <summary>플러스 수익에만 적용: 맞은 횟수만큼 절반씩 줄인다.</summary>
+        public static long Apply(long profit, int hits)
+        {
+            if (profit <= 0 || hits <= 0) return profit;
+            decimal kept = profit;
+            for (int i = 0; i < hits; i++) kept = kept * KeepPercent / 100m;
+            return (long)Math.Round(kept, MidpointRounding.AwayFromZero);
+        }
+    }
+
+    /// <summary>저격류 공격 한 번의 공개 기록. kind = SNIPE(저격!) 또는 HALVE(반토막!), day = 쏜 시점의 공개 일차,
+    /// closedShares = 강제 정리된 주식 수(BANK 제외, 저격만), blockedUntilDay = 이 일차가 공개될 때부터 다시 매수할 수 있다(저격만).</summary>
     [Serializable] public sealed class SnipeEvent
     {
+        public string kind = SnipeRules.Id;
         public string shooterId, targetId;
         public int day, closedShares, blockedUntilDay, order;
     }
@@ -45,6 +85,7 @@ namespace BlackWhale.Shared
     public interface ISnipeMarket
     {
         RuleResult UseSnipe(RequestContext context, string targetPlayerId);
+        RuleResult UseHalve(RequestContext context, string targetPlayerId);
         /// <summary>이번 턴에 일어난 저격(쏜 순서대로).</summary>
         SnipeEvent[] SnipesThisTurn { get; }
     }

@@ -91,10 +91,10 @@ namespace BlackWhale.Bots
         public string SelectAugment(PlayerView view)
         {
             string[] preference = Policy.Personality == BotPersonality.Adventurous
-                ? new[] { "MAJOR_SHAREHOLDER", LeverageRules.Id, SnipeRules.Id, "HOLD_TO_END", "STEADY_BUY", "LONG_TERM", "HIDDEN_LOSS_CONTROL", "DOWNTURN_EXPLORER", "DIVERSIFY" }
+                ? new[] { "MAJOR_SHAREHOLDER", LeverageRules.Id, SnipeRules.Id, HalveRules.Id, "HOLD_TO_END", "STEADY_BUY", "LONG_TERM", "HIDDEN_LOSS_CONTROL", "DOWNTURN_EXPLORER", "DIVERSIFY" }
                 : Policy.Personality == BotPersonality.Stable
-                ? new[] { "HIDDEN_LOSS_CONTROL", "DIVERSIFY", "LONG_TERM", "DOWNTURN_EXPLORER", "STEADY_BUY", "HOLD_TO_END", "MAJOR_SHAREHOLDER", LeverageRules.Id, SnipeRules.Id }
-                : new[] { "DIVERSIFY", "DOWNTURN_EXPLORER", "LONG_TERM", "STEADY_BUY", SnipeRules.Id, "MAJOR_SHAREHOLDER", LeverageRules.Id, "HOLD_TO_END", "HIDDEN_LOSS_CONTROL" };
+                ? new[] { "HIDDEN_LOSS_CONTROL", "DIVERSIFY", "LONG_TERM", "DOWNTURN_EXPLORER", "STEADY_BUY", "HOLD_TO_END", "MAJOR_SHAREHOLDER", LeverageRules.Id, SnipeRules.Id, HalveRules.Id }
+                : new[] { "DIVERSIFY", "DOWNTURN_EXPLORER", "LONG_TERM", "STEADY_BUY", SnipeRules.Id, HalveRules.Id, "MAJOR_SHAREHOLDER", LeverageRules.Id, "HOLD_TO_END", "HIDDEN_LOSS_CONTROL" };
             if (LeverageRules.Preview && view.portfolio.candidates.Contains(LeverageRules.Id)) return LeverageRules.Id; // 녹화용
             return preference.FirstOrDefault(id => view.portfolio.candidates.Contains(id)) ?? view.portfolio.candidates.FirstOrDefault();
         }
@@ -115,6 +115,18 @@ namespace BlackWhale.Bots
             long Assets(string id) => state.liveAssets?.FirstOrDefault(a => a.playerId == id)?.totalAssets ?? 0;
             return held.Where(h => h.Value >= minShares).OrderByDescending(h => h.Value).ThenByDescending(h => Assets(h.Key)).ThenBy(h => h.Key)
                 .Select(h => h.Key).FirstOrDefault();
+        }
+        /// <summary>반토막!: 20일차 이후, 나를 뺀 사람 중 이번 턴 수익률이 가장 높은 사람(+2% 이상)을 노린다.
+        /// 마지막 날 가까이(27일차 이후)는 조금이라도 플러스면 쓴다.</summary>
+        public string HalveTarget(PlayerView view, PublicState state)
+        {
+            var p = view?.portfolio;
+            if (p == null || state?.liveAssets == null || !HalveRules.CanUse(state, p)) return null;
+            int day = p.processedDay;
+            if (day < 20) return null;
+            int min = day >= 27 ? 1 : 200;
+            return state.liveAssets.Where(a => a != null && a.playerId != view.recipientPlayerId && a.turnReturnBps >= min)
+                .OrderByDescending(a => a.turnReturnBps).ThenBy(a => a.playerId).Select(a => a.playerId).FirstOrDefault();
         }
         /// <summary>[실험] 풀베팅: 들고 있는 기업 중 다음에 아는 날까지 크게 오를 것 같은 곳에 레버리지를 건다.
         /// 성격별 기준(모험 3%p, 전략 6%p, 안정 10%p). 마지막 턴에는 조금이라도 오를 것 같으면 쓴다(안 쓰면 아까우니까).</summary>

@@ -357,6 +357,9 @@ namespace BlackWhale.UI.Dev
                 case "HIDDEN_LOSS_CONTROL":
                     summary = "• 적용: 모든 기업\n• 26~30일 히든 구간 손실 0.5배 · 수익 2배";
                     break;
+                case HalveRules.Id:
+                    summary = "• 적용: 실시간 매매 중 턴당 1회 · 전광판에서 상대 칸 두 번 클릭\n• 상대의 이번 턴 수익이 플러스면 50%로 감소(손실이면 그대로)";
+                    break;
                 case SnipeRules.Id:
                     summary = "• 적용: 실시간 매매 중 턴당 1회 · 전광판에서 상대 칸 두 번 클릭\n• 상대 주식(BANK 제외) 전부 강제 매도 + 5일 매수 금지";
                     break;
