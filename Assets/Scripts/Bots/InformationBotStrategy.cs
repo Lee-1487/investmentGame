@@ -91,10 +91,10 @@ namespace BlackWhale.Bots
         public string SelectAugment(PlayerView view)
         {
             string[] preference = Policy.Personality == BotPersonality.Adventurous
-                ? new[] { "MAJOR_SHAREHOLDER", LeverageRules.Id, SnipeRules.Id, HalveRules.Id, "HOLD_TO_END", "STEADY_BUY", "LONG_TERM", "HIDDEN_LOSS_CONTROL", "DOWNTURN_EXPLORER", "DIVERSIFY" }
+                ? new[] { "MAJOR_SHAREHOLDER", LeverageRules.Id, SnipeRules.Id, HalveRules.Id, ReverseRules.Id, "HOLD_TO_END", "STEADY_BUY", "LONG_TERM", "HIDDEN_LOSS_CONTROL", "DOWNTURN_EXPLORER", "DIVERSIFY" }
                 : Policy.Personality == BotPersonality.Stable
-                ? new[] { "HIDDEN_LOSS_CONTROL", "DIVERSIFY", "LONG_TERM", "DOWNTURN_EXPLORER", "STEADY_BUY", "HOLD_TO_END", "MAJOR_SHAREHOLDER", LeverageRules.Id, SnipeRules.Id, HalveRules.Id }
-                : new[] { "DIVERSIFY", "DOWNTURN_EXPLORER", "LONG_TERM", "STEADY_BUY", SnipeRules.Id, HalveRules.Id, "MAJOR_SHAREHOLDER", LeverageRules.Id, "HOLD_TO_END", "HIDDEN_LOSS_CONTROL" };
+                ? new[] { "HIDDEN_LOSS_CONTROL", "DIVERSIFY", "LONG_TERM", "DOWNTURN_EXPLORER", "STEADY_BUY", "HOLD_TO_END", "MAJOR_SHAREHOLDER", LeverageRules.Id, SnipeRules.Id, HalveRules.Id, ReverseRules.Id }
+                : new[] { "DIVERSIFY", "DOWNTURN_EXPLORER", "LONG_TERM", "STEADY_BUY", SnipeRules.Id, HalveRules.Id, ReverseRules.Id, "MAJOR_SHAREHOLDER", LeverageRules.Id, "HOLD_TO_END", "HIDDEN_LOSS_CONTROL" };
             if (LeverageRules.Preview && view.portfolio.candidates.Contains(LeverageRules.Id)) return LeverageRules.Id; // 녹화용
             return preference.FirstOrDefault(id => view.portfolio.candidates.Contains(id)) ?? view.portfolio.candidates.FirstOrDefault();
         }
@@ -127,6 +127,20 @@ namespace BlackWhale.Bots
             int min = day >= 27 ? 1 : 200;
             return state.liveAssets.Where(a => a != null && a.playerId != view.recipientPlayerId && a.turnReturnBps >= min)
                 .OrderByDescending(a => a.turnReturnBps).ThenBy(a => a.playerId).Select(a => a.playerId).FirstOrDefault();
+        }
+        /// <summary>뒤집기!: 5~24일차에, 나를 뺀 사람 중 주식(BANK 제외)을 가장 많이 든 사람(5주 이상)을 노린다.</summary>
+        public string ReverseTarget(PlayerView view, PublicState state)
+        {
+            var p = view?.portfolio;
+            if (p == null || state?.shareMarket == null || !ReverseRules.CanUse(state, p)) return null;
+            int day = p.processedDay;
+            if (day < 5 || day > 24) return null;
+            string self = view.recipientPlayerId;
+            var held = new Dictionary<string, int>();
+            foreach (var c in state.shareMarket.Where(c => c.companyId != "BANK"))
+                foreach (var o in c.owners ?? Array.Empty<ShareOwner>())
+                    if (o != null && o.playerId != self) held[o.playerId] = (held.TryGetValue(o.playerId, out int v) ? v : 0) + Math.Abs(o.shares);
+            return held.Where(h => h.Value >= 5).OrderByDescending(h => h.Value).ThenBy(h => h.Key).Select(h => h.Key).FirstOrDefault();
         }
         /// <summary>[실험] 풀베팅: 들고 있는 기업 중 다음에 아는 날까지 크게 오를 것 같은 곳에 레버리지를 건다.
         /// 성격별 기준(모험 3%p, 전략 6%p, 안정 10%p). 마지막 턴에는 조금이라도 오를 것 같으면 쓴다(안 쓰면 아까우니까).</summary>

@@ -610,6 +610,8 @@ namespace BlackWhale.Rules
                         change = -change;
                         dayShortUnitChange[company] = change;
                     }
+                    // 뒤집기!: 걸린 5일 동안은 이 칸이 벌어 줄 수익이 같은 크기의 손실이 된다(손실은 그대로).
+                    if (explicitHold) change = ApplyReversal(entry.Key, day, change);
                     p.Gain[company] += change;
                     if (explicitHold) p.SessionGain[company] += change;
                     if (day >= 26 && explicitHold) p.HiddenGain[company] += change;

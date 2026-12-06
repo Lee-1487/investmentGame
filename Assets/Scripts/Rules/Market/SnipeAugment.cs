@@ -12,16 +12,18 @@ namespace BlackWhale.Rules
     {
         private readonly Dictionary<string, int> snipeUsedTurn = new Dictionary<string, int>();
         private readonly Dictionary<string, int> halveUsedTurn = new Dictionary<string, int>();
+        private readonly Dictionary<string, int> reverseUsedTurn = new Dictionary<string, int>();
         private readonly Dictionary<string, (int Turn, int Until)> snipeBlocks = new Dictionary<string, (int, int)>();
         private readonly List<(int Turn, SnipeEvent Event)> snipeLog = new List<(int, SnipeEvent)>();
         private int snipeSeq;
 
-        public SnipeEvent[] SnipesThisTurn => StockEnabled
-            ? snipeLog.Where(e => e.Turn == turn && turn > 0).Select(e => CopySnipe(e.Event)).ToArray()
+        public SnipeEvent[] SnipesThisTurn(bool includeSecret) => StockEnabled
+            ? snipeLog.Where(e => e.Turn == turn && turn > 0 && (includeSecret || e.Event.kind != ReverseRules.Id))
+                .Select(e => CopySnipe(e.Event)).ToArray()
             : Array.Empty<SnipeEvent>();
 
         private static SnipeEvent CopySnipe(SnipeEvent e) => new SnipeEvent { kind = e.kind, shooterId = e.shooterId, targetId = e.targetId,
-            day = e.day, closedShares = e.closedShares, blockedUntilDay = e.blockedUntilDay, order = e.order };
+            day = e.day, closedShares = e.closedShares, blockedUntilDay = e.blockedUntilDay, order = e.order, reversedLoss = e.reversedLoss };
 
         /// <summary>이 계좌가 지금 저격 때문에 BANK 외 매수가 막혀 있는지.</summary>
         private bool SnipeBuyBlocked(string player)
@@ -85,8 +87,48 @@ namespace BlackWhale.Rules
             return new RuleResult();
         }
 
+        public RuleResult UseReverse(RequestContext context, string targetPlayerId)
+        {
+            string error = CheckContext(context, Protocol.Investment);
+            if (error != "") return new RuleResult(error);
+            if (!StockEnabled || !liveTrading || allLocked || ProcessedDay >= 30) return new RuleResult("ORDER_LOCKED");
+            if (SwapActive) return new RuleResult("REVERSE_SWAP");
+            if (!stockPlayers.TryGetValue(context.PlayerId, out var shooter) || !shooter.Augments.Contains(ReverseRules.Id)) return new RuleResult("REVERSE_UNAVAILABLE");
+            if (reverseUsedTurn.TryGetValue(context.PlayerId, out int used) && used == turn) return new RuleResult("REVERSE_USED");
+            if (string.IsNullOrEmpty(targetPlayerId) || targetPlayerId == context.PlayerId || !stockPlayers.ContainsKey(targetPlayerId))
+                return new RuleResult("REVERSE_INVALID_TARGET");
+            reverseUsedTurn[context.PlayerId] = turn;
+            snipeLog.Add((turn, new SnipeEvent { kind = ReverseRules.Id, shooterId = context.PlayerId, targetId = targetPlayerId, day = ProcessedDay, order = ++snipeSeq }));
+            return new RuleResult();
+        }
+
+        /// <summary>뒤집기!: 이 계좌가 이 일차에 뒤집기 영향을 받는 기록들(쏜 다음 날부터 Days일). 여러 명이 겹쳐 걸어도 한 번만 뒤집힌다.</summary>
+        private SnipeEvent[] ActiveReversals(string player, int day)
+            => !StockEnabled || turn <= 0 ? Array.Empty<SnipeEvent>()
+                : snipeLog.Where(e => e.Turn == turn && e.Event.kind == ReverseRules.Id && e.Event.targetId == player
+                    && e.Event.day < day && day <= e.Event.day + ReverseRules.Days).Select(e => e.Event).ToArray();
+
+        /// <summary>SimulateDay의 칸마다: 뒤집기 중인 날 수익(+)이면 같은 크기의 손실(-)로 바꾼다. 손실은 그대로.
+        /// 줄어든 몫(2×수익)을 금액으로 바꿔, 그날 걸려 있는 뒤집기 기록에 나눠 적는다(결과 단계 공개용).</summary>
+        private decimal ApplyReversal(string player, int day, decimal change)
+        {
+            if (change <= 0m) return change;
+            var active = ActiveReversals(player, day);
+            if (active.Length == 0) return change;
+            long investable = turnStartAssets.TryGetValue(player, out var start) ? start : 0;
+            long lost = (long)Math.Round(investable * 2m * change / StockRules.Slots, MidpointRounding.AwayFromZero);
+            foreach (var e in active) e.reversedLoss += lost / active.Length;
+            return -change;
+        }
+
         private void DecorateSnipePortfolio(string player, PortfolioState state)
         {
+            if (reverseUsedTurn.TryGetValue(player, out int reversed))
+            {
+                state.reverseUsedTurn = reversed;
+                var mine = snipeLog.LastOrDefault(e => e.Turn == turn && e.Event.kind == ReverseRules.Id && e.Event.shooterId == player).Event;
+                if (reversed == turn && mine != null) { state.reverseTargetId = mine.targetId; state.reverseStartDay = mine.day; }
+            }
             if (halveUsedTurn.TryGetValue(player, out int halved)) state.halveUsedTurn = halved;
             state.halvedHits = HalveHits(player);
             if (snipeUsedTurn.TryGetValue(player, out int used)) state.snipeUsedTurn = used;
@@ -97,6 +139,7 @@ namespace BlackWhale.Rules
         {
             var used = new Dictionary<string, int>(snipeUsedTurn);
             var halved = new Dictionary<string, int>(halveUsedTurn);
+            var reversedUsed = new Dictionary<string, int>(reverseUsedTurn);
             var blocks = new Dictionary<string, (int, int)>(snipeBlocks);
             var log = snipeLog.Select(e => (e.Turn, CopySnipe(e.Event))).ToList();
             int seq = snipeSeq;
@@ -104,6 +147,7 @@ namespace BlackWhale.Rules
             {
                 snipeUsedTurn.Clear(); foreach (var v in used) snipeUsedTurn[v.Key] = v.Value;
                 halveUsedTurn.Clear(); foreach (var v in halved) halveUsedTurn[v.Key] = v.Value;
+                reverseUsedTurn.Clear(); foreach (var v in reversedUsed) reverseUsedTurn[v.Key] = v.Value;
                 snipeBlocks.Clear(); foreach (var v in blocks) snipeBlocks[v.Key] = v.Value;
                 snipeLog.Clear(); snipeLog.AddRange(log.Select(e => (e.Item1, CopySnipe(e.Item2))));
                 snipeSeq = seq;

@@ -29,7 +29,7 @@ namespace BlackWhale.Shared
         {
             if (s?.snipes == null || string.IsNullOrEmpty(player)) return 0;
             int until = 0;
-            foreach (var e in s.snipes) if (e != null && e.kind != HalveRules.Id && e.targetId == player && e.blockedUntilDay > until) until = e.blockedUntilDay;
+            foreach (var e in s.snipes) if (e != null && e.kind == SnipeRules.Id && e.targetId == player && e.blockedUntilDay > until) until = e.blockedUntilDay;
             return Math.Max(0, until - processedDay);
         }
     }
@@ -73,6 +73,38 @@ namespace BlackWhale.Shared
         }
     }
 
+    /// <summary>
+    /// 증강 "뒤집기!" (공격, 저격류, 비밀): 실시간 매매 중 왼쪽 전광판에서 다른 플레이어 1명을 골라(두 번 클릭) 쏜다.
+    /// 쏜 다음 날부터 Days일 동안, 맞은 사람이 들고 있는 종목이 그날 '벌어 줄' 등락(수익)이 같은 크기의 손실로 뒤집힌다.
+    /// 원래 손실인 날은 그대로 손실이다(손실이 수익으로 바뀌지는 않는다).
+    /// 쏜 사람 말고는 아무도 모른다(맞은 사람도 모름). 결과 단계(정산)가 되면 모두에게 공개된다.
+    /// 턴마다 1번 쓸 수 있고, 교환 턴에는 쓸 수 없다.
+    /// </summary>
+    public static class ReverseRules
+    {
+        public const string Id = "REVERSE";
+        public const string Use = "USE_REVERSE";
+        public const int Days = 5;
+
+        public static bool CanUse(PublicState s, PortfolioState p)
+            => s != null && p != null && s.stockSystem && s.phase == Protocol.Investment && !s.swapTurn && !s.paused
+               && p.augments != null && Array.IndexOf(p.augments, Id) >= 0
+               && p.reverseUsedTurn != s.turn && p.processedDay < 30;
+
+        public static bool CanTarget(PublicState s, PortfolioState p, string self, string target)
+            => CanUse(s, p) && !string.IsNullOrEmpty(target) && target != self;
+
+        /// <summary>쏜 사람 화면용: 이 대상에게 건 뒤집기가 지금(processedDay) 며칠 남았는지(0 = 끝났거나 없음).</summary>
+        public static int DaysLeft(PortfolioState mine, PublicState s, string target)
+        {
+            if (mine == null || s == null || mine.reverseUsedTurn != s.turn || mine.reverseTargetId != target) return 0;
+            return Math.Max(0, mine.reverseStartDay + Days - mine.processedDay);
+        }
+
+        /// <summary>결과 단계에서 정산과 함께 공개되는 단계인지(그 전에는 뒤집기 기록을 모두에게 숨긴다).</summary>
+        public static bool Revealed(string phase) => phase == Protocol.Result || phase == Protocol.Ended;
+    }
+
     /// <summary>저격류 공격 한 번의 공개 기록. kind = SNIPE(저격!) 또는 HALVE(반토막!), day = 쏜 시점의 공개 일차,
     /// closedShares = 강제 정리된 주식 수(BANK 제외, 저격만), blockedUntilDay = 이 일차가 공개될 때부터 다시 매수할 수 있다(저격만).</summary>
     [Serializable] public sealed class SnipeEvent
@@ -80,13 +112,16 @@ namespace BlackWhale.Shared
         public string kind = SnipeRules.Id;
         public string shooterId, targetId;
         public int day, closedShares, blockedUntilDay, order;
+        /// <summary>뒤집기!: 손실로 뒤집힌 수익 때문에 줄어든 금액(원, 양수). 결과 단계에서만 공개된다.</summary>
+        public long reversedLoss;
     }
 
     public interface ISnipeMarket
     {
         RuleResult UseSnipe(RequestContext context, string targetPlayerId);
         RuleResult UseHalve(RequestContext context, string targetPlayerId);
-        /// <summary>이번 턴에 일어난 저격(쏜 순서대로).</summary>
-        SnipeEvent[] SnipesThisTurn { get; }
+        RuleResult UseReverse(RequestContext context, string targetPlayerId);
+        /// <summary>이번 턴에 일어난 저격류 공격(쏜 순서대로). includeSecret = false면 뒤집기!(비밀)는 뺀다.</summary>
+        SnipeEvent[] SnipesThisTurn(bool includeSecret);
     }
 }

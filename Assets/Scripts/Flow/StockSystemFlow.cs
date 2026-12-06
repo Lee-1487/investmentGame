@@ -69,7 +69,7 @@ namespace BlackWhale.Flow
         }
         private IStockMarketSystem Stock => market as IStockMarketSystem;
         private bool StockMode => Stock?.StockEnabled == true;
-        private static bool IsStockCommand(string type) => type == StockRules.Position || type == StockRules.Trade || type == StockRules.Pass || type == StockRules.Choose || type == StockRules.Reroll || type == StockRules.Priority || type == LeverageRules.Use || type == SnipeRules.Use || type == HalveRules.Use;
+        private static bool IsStockCommand(string type) => type == StockRules.Position || type == StockRules.Trade || type == StockRules.Pass || type == StockRules.Choose || type == StockRules.Reroll || type == StockRules.Priority || type == LeverageRules.Use || type == SnipeRules.Use || type == HalveRules.Use || type == ReverseRules.Use;
         // 증강 선택은 각자 자기 것을 고른다. 교환은 정보 탐색부터 적용.
         private bool SwapActive => StockMode && phase != StockRules.AugmentPhase && market is ISwapMarket swap && swap.SwapActive;
         private string Account(string player) => SwapActive ? ((ISwapMarket)market).SwapAccount(player) : player;
@@ -139,6 +139,16 @@ namespace BlackWhale.Flow
                 var cut = halver.UseHalve(Context(player, command.requestId), command.payload?.targetPlayerId);
                 if (!cut.Success) return CommandResult.Fail(command, cut.ErrorCode);
                 PublishState(); SendAllViews(); return Success(command);
+            }
+            if (command.type == ReverseRules.Use)
+            {
+                // 뒤집기!: 비밀 공격. 공개 상태에는 결과 단계 전까지 나오지 않으므로, 쏜 사람 화면만 바로 갱신한다.
+                if (phase != Protocol.Investment) return CommandResult.Fail(command, "WRONG_PHASE");
+                if (SwapActive) return CommandResult.Fail(command, "REVERSE_SWAP");
+                if (!(market is ISnipeMarket reverser)) return CommandResult.Fail(command, "REVERSE_UNAVAILABLE");
+                var flipped = reverser.UseReverse(Context(player, command.requestId), command.payload?.targetPlayerId);
+                if (!flipped.Success) return CommandResult.Fail(command, flipped.ErrorCode);
+                SendView(player); return Success(command);
             }
             if (command.type == StockRules.Choose)
             {

@@ -193,6 +193,13 @@ namespace BlackWhale.UI.State
             if (Store.HasPending(HalveRules.Use)) return CommandStatus.AlreadyPending;
             Send(HalveRules.Use, new CommandPayload { targetPlayerId = targetPlayerId }); return CommandStatus.Sent;
         }
+        /// <summary>뒤집기!: 실시간 매매 중 전광판에서 고른 플레이어를 몰래 노린다(턴당 한 번).</summary>
+        public CommandStatus UseReverse(string targetPlayerId)
+        {
+            if (!HasCurrentPlayerView || !ReverseRules.CanTarget(Store.Public, Store.View?.portfolio, LocalPlayerId, targetPlayerId)) return Block(ErrorCodes.WrongPhase);
+            if (Store.HasPending(ReverseRules.Use)) return CommandStatus.AlreadyPending;
+            Send(ReverseRules.Use, new CommandPayload { targetPlayerId = targetPlayerId }); return CommandStatus.Sent;
+        }
         public CommandStatus PassStockDraft()
         {
             if (!CanDraftShares()) return Block(ErrorCodes.WrongPhase);

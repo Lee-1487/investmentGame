@@ -986,16 +986,18 @@ namespace BlackWhale.UI.View
         private const float SnipeArmSeconds = 3f;
         private string _snipeArmed, _snipeKey;
         private float _snipeArmedAt;
-        private int _lastSnipeCount, _snipeHintTurn;
+        private int _lastSnipeCount, _snipeHintTurn, _reverseAnnouncedTurn;
+        private readonly HashSet<int> _seenSnipes = new HashSet<int>();
 
         /// <summary>지금 쓸 수 있는 저격류 증강: 저격!(SNIPE) 또는 반토막!(HALVE). 없으면 null.</summary>
         private string ReadyAttack(PublicState s, PortfolioState p)
         {
             if (SnipeRules.CanUse(s, p) && !Store.HasPending(SnipeRules.Use)) return SnipeRules.Id;
             if (HalveRules.CanUse(s, p) && !Store.HasPending(HalveRules.Use)) return HalveRules.Id;
+            if (ReverseRules.CanUse(s, p) && !Store.HasPending(ReverseRules.Use)) return ReverseRules.Id;
             return null;
         }
-        private static string AttackName(string id) => id == HalveRules.Id ? "반토막" : "저격";
+        private static string AttackName(string id) => id == HalveRules.Id ? "반토막" : id == ReverseRules.Id ? "뒤집기" : "저격";
 
         /// <summary>전광판 칸 클릭: 저격류 증강을 쓸 수 있으면 첫 클릭은 조준(3초), 같은 칸을 한 번 더 누르면 발사.</summary>
         public void OnRankSlotClicked(string playerId)
@@ -1006,7 +1008,7 @@ namespace BlackWhale.UI.View
             if (_snipeArmed == playerId && Time.unscaledTime - _snipeArmedAt <= SnipeArmSeconds)
             {
                 _snipeArmed = null;
-                var sent = attack == HalveRules.Id ? _c.UseHalve(playerId) : _c.UseSnipe(playerId);
+                var sent = attack == HalveRules.Id ? _c.UseHalve(playerId) : attack == ReverseRules.Id ? _c.UseReverse(playerId) : _c.UseSnipe(playerId);
                 if (sent == CommandStatus.Sent) UiSound.Play(UiSound.Kind.Sell);
                 return;
             }
@@ -1029,7 +1031,17 @@ namespace BlackWhale.UI.View
                 string id = slot.PlayerId;
                 bool aimable = attack != null && !string.IsNullOrEmpty(id) && id != _c.LocalPlayerId;
                 slot.SetSnipe(aimable, aimable && _snipeArmed == id, live ? SnipeRules.BlockedDaysLeft(s, id, day) : 0,
-                    attackName, live ? HalveRules.HitsThisTurn(s, id) : 0);
+                    attackName, live ? HalveRules.HitsThisTurn(s, id) : 0, live ? ReverseRules.DaysLeft(p, s, id) : 0);
+            }
+            // 뒤집기!는 공개 기록이 없으므로, 내 포트폴리오에 이번 턴 사용이 보이면 나에게만 성공을 알린다.
+            if (live && p != null && p.reverseUsedTurn == s.turn && !string.IsNullOrEmpty(p.reverseTargetId) && _reverseAnnouncedTurn != s.turn)
+            {
+                _reverseAnnouncedTurn = s.turn;
+                ShowBannerAlways("<color=#C084FC><b>" + PlayerName(p.reverseTargetId) + " 뒤집기 성공!</b></color> 다음 날부터 " + ReverseRules.Days
+                    + "일 동안 수익이 손실로 뒤집힙니다. <color=#C084FC>상대는 모르고, 결과 화면에서 공개됩니다.</color>");
+                UiSound.Play(UiSound.Kind.Warning);
+                var target = _slots.FirstOrDefault(x => x.PlayerId == p.reverseTargetId);
+                if (target != null) SnipeHitFx.Play(target.Rect);
             }
         }
 
@@ -1039,18 +1051,44 @@ namespace BlackWhale.UI.View
         {
             string key = s.turn + "|" + s.developerRevision;
             int count = s.snipes?.Length ?? 0;
-            if (key != _snipeKey) { _snipeKey = key; _lastSnipeCount = count; _snipeArmed = null; return; }
+            if (key != _snipeKey)
+            {
+                _snipeKey = key; _lastSnipeCount = count; _snipeArmed = null; _seenSnipes.Clear();
+                if (s.snipes != null) foreach (var old in s.snipes) if (old != null) _seenSnipes.Add(old.order);
+                return;
+            }
             if (s.phase == Protocol.Investment && _snipeHintTurn != s.turn && ReadyAttack(s, Store.View?.portfolio) is string ready)
             {
                 _snipeHintTurn = s.turn;
                 ShowBannerAlways(ready == HalveRules.Id
                     ? "<color=#FF5A5A><b>반토막!</b></color> 사용 가능 · 왼쪽 전광판에서 상대 칸을 <b>두 번</b> 누르면 그 사람의 이번 턴 수익이 절반이 됩니다."
+                    : ready == ReverseRules.Id
+                    ? "<color=#C084FC><b>뒤집기!</b></color> 사용 가능 · 왼쪽 전광판에서 상대 칸을 <b>두 번</b> 누르면 그 뒤 " + ReverseRules.Days + "일 동안 그 사람의 수익이 손실로 뒤집힙니다. (상대는 모름)"
                     : "<color=#FF5A5A><b>저격!</b></color> 사용 가능 · 왼쪽 전광판에서 상대 칸을 <b>두 번</b> 누르면 그 사람의 주식을 전부 강제 매도시킵니다.");
             }
-            if (count <= _lastSnipeCount) { _lastSnipeCount = count; return; }
-            foreach (var e in s.snipes.Skip(_lastSnipeCount).Where(e => e != null))
+            // 결과 단계에서 비밀(뒤집기) 기록이 중간 순서로 끼어들 수 있어서, 개수가 아니라 기록 번호로 새 것을 찾는다.
+            var fresh = (s.snipes ?? new SnipeEvent[0]).Where(e => e != null && !_seenSnipes.Contains(e.order)).OrderBy(e => e.order).ToArray();
+            _lastSnipeCount = count;
+            foreach (var e in fresh)
             {
+                _seenSnipes.Add(e.order);
                 bool meShot = e.shooterId == _c.LocalPlayerId, meHit = e.targetId == _c.LocalPlayerId;
+                if (e.kind == ReverseRules.Id)
+                {
+                    // 결과 공개: 누가 누구에게 뒤집기를 썼는지, 며칠, 얼마나 줄었는지
+                    string span = (e.day + 1) + "~" + Math.Min(30, e.day + ReverseRules.Days) + "일";
+                    string loss = e.reversedLoss > 0 ? " · 수익 " + DisplayFormat.Money(e.reversedLoss) + " 감소" : " · 뒤집힌 수익 없음";
+                    ShowBannerAlways(meHit
+                        ? "<color=#C084FC><b>결과 공개: " + PlayerName(e.shooterId) + "에게 뒤집기!를 당했었다!</b></color> " + span + " 수익→손실" + loss
+                        : meShot
+                        ? "<color=#C084FC><b>결과 공개: " + PlayerName(e.targetId) + " 뒤집기!</b></color> " + span + " 수익→손실" + loss
+                        : "<color=#C084FC><b>결과 공개: " + PlayerName(e.shooterId) + " → " + PlayerName(e.targetId) + " 뒤집기!</b></color> " + span + " 수익→손실" + loss);
+                    UiSound.Play(UiSound.Kind.Warning);
+                    var revealed = _slots.FirstOrDefault(x => x.PlayerId == e.targetId);
+                    if (revealed != null) SnipeHitFx.Play(revealed.Rect);
+                    if (meHit) MoneyFx.Loss(FullFxLayer, ScreenRect);
+                    continue;
+                }
                 if (e.kind == HalveRules.Id)
                 {
                     const string effect = "이번 턴 수익 50% 감소 (손실이면 그대로)";
@@ -1834,6 +1872,16 @@ namespace BlackWhale.UI.View
                 return RowHeight();
             }
 
+            if (id == ReverseRules.Id)
+            {
+                bool usedNow = portfolio != null && Store.Public != null && portfolio.reverseUsedTurn == Store.Public.turn;
+                int left = ReverseRules.DaysLeft(portfolio, Store.Public, portfolio?.reverseTargetId);
+                string text = usedNow
+                    ? "<b>" + (portfolio.reverseTargetId ?? "") + (left > 0 ? " 뒤집는 중 " + left + "일" : " 뒤집기 끝") + "</b>\n<size=10>결과 화면에서 공개</size>"
+                    : "<b>사용 가능 1/1</b>\n<size=10>전광판 칸 두 번 클릭 · 몰래</size>";
+                Emit(id + (usedNow ? ":used:" + left : ":ready"), "ConditionProgress", usedNow ? left / (float)ReverseRules.Days : 1f, !usedNow || left > 0, text, 0);
+                return RowHeight();
+            }
             if (id == HalveRules.Id)
             {
                 bool usedNow = portfolio != null && Store.Public != null && portfolio.halveUsedTurn == Store.Public.turn;
@@ -2418,19 +2466,21 @@ namespace BlackWhale.UI.View
         private readonly Image _aim;
         private readonly Text _aimText;
         private bool _hover, _aimable, _armed;
-        private int _blockedDays, _halvedHits;
+        private int _blockedDays, _halvedHits, _reverseDays;
         private string _attackName = "저격";
         /// <summary>저격류 표시: aimable = 이 칸을 쏠 수 있음, armed = 한 번 눌러 둔 상태, attackName = 쏠 증강 이름(저격/반토막),
         /// blockedDays = 저격당해 매수 금지 남은 일수, halvedHits = 이번 턴 반토막 맞은 횟수.</summary>
-        public void SetSnipe(bool aimable, bool armed, int blockedDays, string attackName = "저격", int halvedHits = 0)
+        /// <param name="reverseDays">뒤집기!를 내가 이 사람에게 걸었을 때만: 남은 일수(내 화면에만 보임)</param>
+        public void SetSnipe(bool aimable, bool armed, int blockedDays, string attackName = "저격", int halvedHits = 0, int reverseDays = 0)
         {
-            if (_aimable == aimable && _armed == armed && _blockedDays == blockedDays && _attackName == attackName && _halvedHits == halvedHits) return;
-            _aimable = aimable; _armed = armed; _blockedDays = blockedDays; _attackName = attackName; _halvedHits = halvedHits;
+            if (_aimable == aimable && _armed == armed && _blockedDays == blockedDays && _attackName == attackName && _halvedHits == halvedHits && _reverseDays == reverseDays) return;
+            _aimable = aimable; _armed = armed; _blockedDays = blockedDays; _attackName = attackName; _halvedHits = halvedHits; _reverseDays = reverseDays;
             ApplySnipe();
         }
         private string StatusBadge()
         {
             if (_blockedDays > 0) return "<color=#FF5A5A><b>매수 금지 " + _blockedDays + "일</b></color>";
+            if (_reverseDays > 0) return "<color=#C084FC><b>뒤집기 " + _reverseDays + "일 (몰래)</b></color>";
             if (_halvedHits > 0) return "<color=#FF5A5A><b>수익 반토막" + (_halvedHits > 1 ? " ×" + _halvedHits : "") + "</b></color>";
             return null;
         }
